@@ -122,6 +122,22 @@ beforeEach(() => {
         }],
       });
     }
+    if (pathname === '/admin/expenses/expense/audit-history') {
+      return response({
+        total: 2,
+        events: [
+          {
+            id: 'reassigned', expense_id: 'expense', action: 'expense_reassigned',
+            actor_id: 'admin', actor_name: 'Alex Admin', created_at: '2025-01-02T15:35:10Z',
+            assignment: { previous_manager_name: 'Casey Backup', manager_name: 'Morgan Reviewer' },
+          },
+          {
+            id: 'submitted', expense_id: 'expense', action: 'expense_submitted',
+            actor_id: 'employee', actor_name: 'Jamie Employee', created_at: '2025-01-01T12:00:00Z',
+          },
+        ],
+      });
+    }
     throw new Error(`Unexpected API request for ${pathname}`);
   });
   vi.stubGlobal('fetch', fetchApi);
@@ -376,4 +392,27 @@ test('forwards expense filters, sort and pagination and displays expense data', 
   expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
     search: 'Jamie', status: 'pending', category: 'Meals', sort: 'amount_desc', offset: '25', limit: '25',
   });
+});
+
+test('opens the selected expense audit history and shows reassignment details', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Expenses' }));
+
+  await user.click(await screen.findByRole('button', { name: 'View audit history for Jamie Employee, Meals' }));
+  const history = within(screen.getByRole('dialog', { name: 'Expense audit history' }));
+  const entries = within(await history.findByRole('list')).getAllByRole('listitem');
+  expect(entries).toHaveLength(2);
+  expect(entries[0]).toHaveTextContent('Reviewer reassigned');
+  expect(entries[0]).toHaveTextContent('Alex Admin');
+  expect(entries[0]).toHaveTextContent('Casey Backup');
+  expect(entries[0]).toHaveTextContent('Morgan Reviewer');
+  expect(entries[0].querySelector('time')).toHaveAttribute('dateTime', '2025-01-02T15:35:10Z');
+  expect(entries[1]).toHaveTextContent('Expense submitted');
+  expect(entries[1]).toHaveTextContent('Jamie Employee');
+  const request = fetchApi.mock.calls.find(([url]) => url.includes('/expenses/expense/audit-history'));
+  expect(request[1].headers.Authorization).toBe('Bearer test-jwt');
+
+  await user.click(history.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog', { name: 'Expense audit history' })).not.toBeInTheDocument();
 });

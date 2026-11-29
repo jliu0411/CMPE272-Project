@@ -1,15 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import Modal from '../Modal';
 
 export function AdminDialog({ title, submitLabel, onClose, onSubmit, children }) {
-  const dialog = useRef(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    const element = dialog.current;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -27,17 +21,8 @@ export function AdminDialog({ title, submitLabel, onClose, onSubmit, children })
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="admin-dialog"
-      aria-labelledby="admin-dialog-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!saving) onClose();
-      }}
-    >
+    <Modal title={title} onClose={onClose} preventClose={saving}>
       <form onSubmit={handleSubmit} noValidate>
-        <h2 id="admin-dialog-title">{title}</h2>
         <fieldset disabled={saving}>{children}</fieldset>
         {error && <p className="error-message" role="alert">{error}</p>}
         <div className="admin-actions">
@@ -49,7 +34,7 @@ export function AdminDialog({ title, submitLabel, onClose, onSubmit, children })
           </button>
         </div>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -64,7 +49,7 @@ export function Pagination({ offset, limit, total, onChange, label }) {
   if (offset === 0 && total <= limit) return null;
 
   return (
-    <nav className="admin-pagination" aria-label={`${label} pagination`}>
+    <nav className="history-pagination" aria-label={`${label} pagination`}>
       <span>
         {total > offset
           ? <>{offset + 1}–{Math.min(offset + limit, total)} of {total}</>

@@ -113,7 +113,7 @@ export async function getExpenses() {
   return result.expenses || [];
 }
 
-export async function adminRequest(path, { query = {}, method = 'GET', body, signal } = {}) {
+export async function authenticatedRequest(path, { query = {}, method = 'GET', body, signal } = {}) {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
   }
@@ -127,7 +127,7 @@ export async function adminRequest(path, { query = {}, method = 'GET', body, sig
   for (const [key, value] of Object.entries(query)) {
     if (value !== '' && value != null) params.set(key, value);
   }
-  const url = `${API_URL}/admin${path}${params.size ? `?${params}` : ''}`;
+  const url = `${API_URL}${path}${params.size ? `?${params}` : ''}`;
   const headers = { Authorization: `Bearer ${data.session.access_token}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
@@ -148,8 +148,12 @@ export async function adminRequest(path, { query = {}, method = 'GET', body, sig
   if (!response.ok) {
     if (typeof result?.detail === 'string') throw new Error(result.detail);
     if (response.status === 422) throw new Error('Some values are invalid. Check the form and try again.');
-    throw new Error('The administrator request failed. Try again.');
+    throw new Error('The REMS request failed. Try again.');
   }
   if (!result) throw new Error('The REMS backend returned an incomplete response.');
   return result;
+}
+
+export function adminRequest(path, options) {
+  return authenticatedRequest(`/admin${path}`, options);
 }

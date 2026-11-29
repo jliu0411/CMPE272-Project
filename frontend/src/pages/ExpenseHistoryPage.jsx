@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 import { getExpenses } from '../services/api';
+import ExpenseReviewDialog from '../components/ExpenseReviewDialog';
 
 const STATUSES = ['all', 'pending', 'approved', 'rejected'];
 
@@ -41,11 +42,28 @@ function formatDate(dateString) {
   });
 }
 
+function reviewLabel(request) {
+  if (!request) return 'Request review';
+  if (request.decision === 'approved') return 'Review approved';
+  if (request.decision === 'denied') return 'Review denied';
+  return 'Review requested';
+}
+
 export default function ExpenseHistoryPage() {
   const [expenses, setExpenses] = useState([]);
   const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reviewExpenseId, setReviewExpenseId] = useState(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const reviewExpense = expenses.find((expense) => expense.id === reviewExpenseId);
+
+  function saveReviewRequest(request) {
+    setExpenses((current) => current.map((expense) => (
+      expense.id === request.expense_id ? { ...expense, review_request: request } : expense
+    )));
+    setReviewNotice('Review request submitted.');
+  }
 
   async function loadExpenses() {
     setLoading(true);
@@ -170,6 +188,7 @@ export default function ExpenseHistoryPage() {
           </button>
         </div>
 
+        {reviewNotice && <p className="success-message" role="status">{reviewNotice}</p>}
         <div className="history-filters">
           {STATUSES.map((status) => (
             <button
@@ -226,6 +245,7 @@ export default function ExpenseHistoryPage() {
                   <th>Date</th>
                   <th>Amount</th>
                   <th>Status</th>
+                  <th>Review</th>
                 </tr>
               </thead>
 
@@ -261,6 +281,14 @@ export default function ExpenseHistoryPage() {
                           expense.status.slice(1)}
                       </span>
                     </td>
+                    <td>
+                      {(expense.status === 'rejected' || expense.review_request) && (
+                        <button className="history-refresh" type="button"
+                          onClick={() => setReviewExpenseId(expense.id)}>
+                          {reviewLabel(expense.review_request)}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -268,6 +296,10 @@ export default function ExpenseHistoryPage() {
           </div>
         )}
       </div>
+      {reviewExpense && (
+        <ExpenseReviewDialog expense={reviewExpense} onSaved={saveReviewRequest}
+          onClose={() => setReviewExpenseId(null)} />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { EXPENSE_CATEGORIES } from '../../services/expenseCategories';
 import { DataStatus, Pagination } from './AdminControls';
 import { PAGE_SIZE, formatDate, formatMoney, useAdminData } from './adminData';
+import ExpenseAuditHistory from './ExpenseAuditHistory';
 
 const DATE_ONLY_FORMAT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const STATUSES = ['Pending', 'Approved', 'Rejected'];
@@ -9,6 +10,7 @@ const STATUSES = ['Pending', 'Approved', 'Rejected'];
 export default function ExpenseOverview({ revision }) {
   const [filters, setFilters] = useState({ search: '', status: '', category: '', sort: 'date_desc' });
   const [offset, setOffset] = useState(0);
+  const [auditExpense, setAuditExpense] = useState(null);
   const query = useMemo(() => ({ ...filters, offset, limit: PAGE_SIZE }), [filters, offset]);
   const { data, loading, error } = useAdminData('/expenses', query, revision);
   const expenses = data?.expenses || [];
@@ -67,6 +69,7 @@ export default function ExpenseOverview({ revision }) {
                 <th scope="col">Status</th>
                 <th scope="col">Assigned manager</th>
                 <th scope="col">Submitted</th>
+                <th scope="col">Audit history</th>
               </tr>
             </thead>
             <tbody>
@@ -79,6 +82,13 @@ export default function ExpenseOverview({ revision }) {
                   <td><span className={`history-status status-${expense.status}`}>{expense.status}</span></td>
                   <td>{expense.manager_name || (expense.assigned_manager_id ? 'Unnamed reviewer' : 'Unassigned')}</td>
                   <td>{formatDate(expense.created_at)}</td>
+                  <td>
+                    <button type="button" className="history-refresh"
+                      aria-label={`View audit history for ${expense.employee_name || 'unnamed user'}, ${expense.category}`}
+                      onClick={() => setAuditExpense(expense)}>
+                      History
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -87,6 +97,9 @@ export default function ExpenseOverview({ revision }) {
       )}
       {!loading && !error && <Pagination offset={offset} limit={PAGE_SIZE} total={data.total}
         onChange={setOffset} label="Expenses" />}
+      {auditExpense && (
+        <ExpenseAuditHistory expense={auditExpense} revision={revision} onClose={() => setAuditExpense(null)} />
+      )}
     </section>
   );
 }

@@ -1,29 +1,11 @@
-import { useEffect, useState } from 'react';
 import { adminRequest } from '../../services/api';
+import { useApiData } from '../../services/useApiData';
 
 export const PAGE_SIZE = 25;
 export const ROLE_LABELS = { employee: 'Employee', manager: 'Manager', admin: 'Administrator' };
 
 export function useAdminData(path, query, revision, request = adminRequest) {
-  const [result, setResult] = useState(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    request(path, { query, signal: controller.signal }).then(
-      (data) => {
-        if (!controller.signal.aborted) setResult({ path, query, revision, data, error: '' });
-      },
-      (error) => {
-        if (!controller.signal.aborted) setResult({ path, query, revision, data: null, error: error.message });
-      },
-    );
-    return () => controller.abort();
-  }, [path, query, revision, request]);
-
-  if (result?.path !== path || result.query !== query || result.revision !== revision) {
-    return { data: null, error: '', loading: true };
-  }
-  return { data: result.data, error: result.error, loading: false };
+  return useApiData(request, path, query, revision);
 }
 
 export function formatMoney(amount, currency = 'USD') {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../services/supabase';
+import ExpenseReviewQueue from '../components/ExpenseReviewQueue';
 
 function ReceiptViewer({ receipt }) {
   const [open, setOpen] = useState(false);
@@ -155,7 +156,7 @@ function DecisionControls({ expenseId, onSaved }) {
   );
 }
 
-export default function ManagerApprovalsPage() {
+function AssignedApprovals() {
   const { user } = useAuth();
   const managerId = user?.id;
   const [requests, setRequests] = useState([]);
@@ -199,9 +200,8 @@ export default function ManagerApprovalsPage() {
   }, [managerId]);
 
   return (
-    <main className="history-page">
-      <h1>Expense Approvals</h1>
-      <h2>Assigned pending requests</h2>
+    <section aria-labelledby="assigned-pending-title">
+      <h2 id="assigned-pending-title">Assigned pending requests</h2>
         <p role="status">{decisionMessage}</p>
 
       {loading && <p>Loading pending requests…</p>}
@@ -230,6 +230,29 @@ export default function ManagerApprovalsPage() {
           <DecisionControls expenseId={request.id} onSaved={handleDecisionSaved} />
         </article>
       ))}
-    </main>
+    </section>
+  );
+}
+
+export default function ManagerApprovalsPage() {
+  const [tab, setTab] = useState('pending');
+
+  return (
+    <div className="history-page">
+      <div className="history-header">
+        <h1>Expense Approvals</h1>
+      </div>
+      <nav className="approval-tabs" aria-label="Expense approvals">
+        <button type="button" className={`history-filter${tab === 'pending' ? ' active' : ''}`}
+          aria-pressed={tab === 'pending'} onClick={() => setTab('pending')}>
+          Pending approvals
+        </button>
+        <button type="button" className={`history-filter${tab === 'reviews' ? ' active' : ''}`}
+          aria-pressed={tab === 'reviews'} onClick={() => setTab('reviews')}>
+          Review requests
+        </button>
+      </nav>
+      {tab === 'pending' ? <AssignedApprovals /> : <ExpenseReviewQueue />}
+    </div>
   );
 }
