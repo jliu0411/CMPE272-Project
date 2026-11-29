@@ -1,4 +1,4 @@
-
+import { lazy, Suspense } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -14,11 +14,12 @@ import AppLayout from './components/AppLayout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import SubmitExpensePage from './pages/SubmitExpensePage';
-import PlaceholderPage from './pages/PlaceholderPage';
 import ExpenseHistoryPage from './pages/ExpenseHistoryPage';
 import ManagerApprovalsPage from './pages/ManagerApprovalsPage';
 
 import './index.css';
+
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 
 export default function App() {
   return (
@@ -78,10 +79,9 @@ export default function App() {
                 <Route
                   path="/admin"
                   element={
-                    <PlaceholderPage
-                      title="Administration"
-                      description="Manage users, reimbursement policies, and reports."
-                    />
+                    <Suspense fallback={<p role="status">Loading administration…</p>}>
+                      <AdminDashboard />
+                    </Suspense>
                   }
                 />
               </Route>

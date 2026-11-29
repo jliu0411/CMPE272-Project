@@ -112,3 +112,44 @@ export async function getExpenses() {
 
   return result.expenses || [];
 }
+
+export async function adminRequest(path, { query = {}, method = 'GET', body, signal } = {}) {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) {
+    throw new Error('Your session has expired. Sign in again.');
+  }
+
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== '' && value != null) params.set(key, value);
+  }
+  const url = `${API_URL}/admin${path}${params.size ? `?${params}` : ''}`;
+  const headers = { Authorization: `Bearer ${data.session.access_token}` };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error('Cannot connect to the REMS backend. Try again.');
+  }
+
+  if (response.status === 401) {
+    throw new Error('Your session has expired. Sign in again.');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (typeof result?.detail === 'string') throw new Error(result.detail);
+    if (response.status === 422) throw new Error('Some values are invalid. Check the form and try again.');
+    throw new Error('The administrator request failed. Try again.');
+  }
+  if (!result) throw new Error('The REMS backend returned an incomplete response.');
+  return result;
+}

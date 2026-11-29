@@ -2,15 +2,7 @@
 import { useState } from 'react';
 import { Upload, Send, CheckCircle } from 'lucide-react';
 import { submitExpense } from '../services/api';
-
-const CATEGORIES = [
-  'Travel',
-  'Meals',
-  'Office Supplies',
-  'Transportation',
-  'Equipment',
-  'Other',
-];
+import { EXPENSE_CATEGORIES as CATEGORIES } from '../services/expenseCategories';
 
 export default function ExpenseForm() {
   const [amount, setAmount] = useState('');
