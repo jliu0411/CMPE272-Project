@@ -23,6 +23,12 @@ from supabase import create_client
 from postgrest.exceptions import APIError
 from httpx import RequestError
 
+from .ai import ReceiptExtraction
+from .receipt_extraction import (
+    extract_text_from_bytes,
+    parse_receipt_text,
+)
+
 
 # --------------------------------------------------
 # Configuration
@@ -151,6 +157,38 @@ def validate_receipt(receipt: UploadFile):
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "REMS API"}
+
+
+@app.post(
+    "/ai/receipts/extract",
+    response_model=ReceiptExtraction,
+)
+async def extract_receipt_fields(
+    receipt: UploadFile = File(...),
+    user=Depends(current_user),
+):
+    content = validate_receipt(receipt)
+
+    try:
+        text = extract_text_from_bytes(
+            content,
+            receipt.content_type,
+        )
+        return parse_receipt_text(text)
+
+    except Exception:
+        logger.warning(
+            "Receipt extraction unavailable for content type %s",
+            receipt.content_type,
+        )
+
+        return ReceiptExtraction(
+            warnings=[
+                "Receipt extraction is unavailable. "
+                "Please enter the fields manually."
+            ],
+            requires_confirmation=True,
+        )
 
 
 # --------------------------------------------------

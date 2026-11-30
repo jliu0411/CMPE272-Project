@@ -1,7 +1,10 @@
 
 import { useState } from 'react';
 import { Upload, Send, CheckCircle } from 'lucide-react';
-import { submitExpense } from '../services/api';
+import {
+  extractReceipt,
+  submitExpense,
+} from '../services/api';
 import { EXPENSE_CATEGORIES as CATEGORIES } from '../services/expenseCategories';
 
 export default function ExpenseForm() {
@@ -10,6 +13,8 @@ export default function ExpenseForm() {
   const [date, setDate] = useState('');
   const [description, setDescription] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const [receiptSuggestion, setReceiptSuggestion] = useState(null);
+  const [extracting, setExtracting] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -27,6 +32,7 @@ export default function ExpenseForm() {
 
     setError('');
     setReceipt(null);
+    setReceiptSuggestion(null);
 
     if (!file) return;
 
@@ -49,6 +55,44 @@ export default function ExpenseForm() {
     }
 
     setReceipt(file);
+  }
+
+  async function handleReceiptExtraction() {
+    if (!receipt) return;
+
+    setError('');
+    setExtracting(true);
+
+    try {
+      const result = await extractReceipt(receipt);
+      setReceiptSuggestion(result);
+    } catch (err) {
+      setError(
+        err.message || 'Unable to extract receipt fields.'
+      );
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  function applyReceiptSuggestion() {
+    if (!receiptSuggestion) return;
+
+    if (receiptSuggestion.total?.value) {
+      setAmount(receiptSuggestion.total.value);
+    }
+
+    if (receiptSuggestion.expense_date?.value) {
+      setDate(receiptSuggestion.expense_date.value);
+    }
+
+    if (receiptSuggestion.category?.value) {
+      setCategory(receiptSuggestion.category.value);
+    }
+
+    if (receiptSuggestion.merchant?.value) {
+      setDescription(receiptSuggestion.merchant.value);
+    }
   }
 
   async function handleSubmit(event) {
@@ -205,8 +249,45 @@ export default function ExpenseForm() {
               Selected: {receipt.name}
             </p>
           )}
+
+          {receipt && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={handleReceiptExtraction}
+              disabled={extracting}
+            >
+              {extracting
+                ? 'Extracting...'
+                : 'Extract receipt fields'}
+            </button>
+          )}
         </div>
       </div>
+
+      {receiptSuggestion && (
+        <div className="ai-suggestion" role="status">
+          <strong>Receipt suggestions</strong>
+
+          <p>
+            Suggestions are editable and require your confirmation.
+          </p>
+
+          {receiptSuggestion.warnings?.length > 0 && (
+            <p>
+              {receiptSuggestion.warnings.join(' ')}
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={applyReceiptSuggestion}
+          >
+            Apply suggestions
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="error-message" role="alert">

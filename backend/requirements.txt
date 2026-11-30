@@ -3,3 +3,6 @@ uvicorn[standard]
 supabase
 python-dotenv
 python-multipart
+pypdf
+Pillow
+pytesseract

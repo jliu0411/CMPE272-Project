@@ -157,3 +157,42 @@ export async function authenticatedRequest(path, { query = {}, method = 'GET', b
 export function adminRequest(path, options) {
   return authenticatedRequest(`/admin${path}`, options);
 }
+
+
+export async function extractReceipt(receipt) {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const { data, error } =
+    await supabase.auth.getSession();
+
+  if (error || !data.session?.access_token) {
+    throw new Error('Your session has expired. Sign in again.');
+  }
+
+  const formData = new FormData();
+  formData.append('receipt', receipt);
+
+  const response = await fetch(
+    `${API_URL}/ai/receipts/extract`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${data.session.access_token}`,
+      },
+      body: formData,
+    }
+  );
+
+  const result = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(
+      result?.detail ||
+      'Unable to extract receipt fields.'
+    );
+  }
+
+  return result;
+}

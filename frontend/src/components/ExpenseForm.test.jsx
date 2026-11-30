@@ -3,9 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import ExpenseForm from './ExpenseForm';
-import { submitExpense } from '../services/api';
+import {
+  extractReceipt,
+  submitExpense,
+} from '../services/api';
 
 vi.mock('../services/api', () => ({
+  extractReceipt: vi.fn(),
   submitExpense: vi.fn(),
 }));
 
@@ -87,4 +91,67 @@ describe('ExpenseForm', () => {
       await screen.findByRole('status')
     ).toHaveTextContent(/submitted successfully/i);
   });
+});
+
+
+it('shows and applies receipt suggestions', async () => {
+  const user = userEvent.setup();
+
+  extractReceipt.mockResolvedValue({
+    merchant: {
+      value: 'Acme Cafe',
+      confidence: 0.9,
+    },
+    expense_date: {
+      value: '2025-01-03',
+      confidence: 0.9,
+    },
+    total: {
+      value: '24.50',
+      confidence: 0.9,
+    },
+    category: {
+      value: 'Meals',
+      confidence: 0.8,
+    },
+    warnings: [],
+  });
+
+  render(<ExpenseForm />);
+
+  const file = new File(
+    ['receipt content'],
+    'receipt.pdf',
+    { type: 'application/pdf' }
+  );
+
+  await user.upload(
+    screen.getByLabelText(/receipt/i),
+    file
+  );
+
+  await user.click(
+    screen.getByRole('button', {
+      name: /extract receipt fields/i,
+    })
+  );
+
+  expect(
+    await screen.findByText(/receipt suggestions/i)
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', {
+      name: /apply suggestions/i,
+    })
+  );
+
+  expect(screen.getByLabelText(/amount/i))
+    .toHaveValue(24.5);
+
+  expect(screen.getByLabelText(/expense date/i))
+    .toHaveValue('2025-01-03');
+
+  expect(screen.getByLabelText(/description/i))
+    .toHaveValue('Acme Cafe');
 });
