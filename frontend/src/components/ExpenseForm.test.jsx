@@ -6,11 +6,13 @@ import ExpenseForm from './ExpenseForm';
 import {
   extractReceipt,
   submitExpense,
+  suggestExpenseCategory,
 } from '../services/api';
 
 vi.mock('../services/api', () => ({
   extractReceipt: vi.fn(),
   submitExpense: vi.fn(),
+  suggestExpenseCategory: vi.fn(),
 }));
 
 describe('ExpenseForm', () => {
@@ -154,4 +156,44 @@ it('shows and applies receipt suggestions', async () => {
 
   expect(screen.getByLabelText(/description/i))
     .toHaveValue('Acme Cafe');
+});
+
+
+it('shows and applies a category suggestion', async () => {
+  const user = userEvent.setup();
+
+  suggestExpenseCategory.mockResolvedValue({
+    category: 'Meals',
+    confidence: 0.9,
+    candidates: ['Meals'],
+    abstained: false,
+    reason: null,
+  });
+
+  render(<ExpenseForm />);
+
+  await user.type(
+    screen.getByLabelText(/description/i),
+    'Lunch at a restaurant'
+  );
+
+  await user.click(
+    screen.getByRole('button', {
+      name: /suggest category/i,
+    })
+  );
+
+  expect(
+    await screen.findByText(/suggested category/i)
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole('button', {
+      name: /use suggestion/i,
+    })
+  );
+
+  expect(
+    screen.getByLabelText(/category/i)
+  ).toHaveValue('Meals');
 });

@@ -22,13 +22,18 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from supabase import create_client
 from postgrest.exceptions import APIError
 from httpx import RequestError
+from pydantic import BaseModel, Field
 
-from .ai import ReceiptExtraction
+from .ai import (
+    CategorySuggestion,
+    ReceiptExtraction,
+)
 from .receipt_extraction import (
     extract_text_from_bytes,
     parse_receipt_text,
 )
 
+from .category_suggestion import suggest_category
 
 # --------------------------------------------------
 # Configuration
@@ -190,6 +195,29 @@ async def extract_receipt_fields(
             requires_confirmation=True,
         )
 
+class CategorySuggestionRequest(BaseModel):
+    description: str = Field(
+        min_length=1,
+        max_length=1000,
+    )
+    merchant: str | None = Field(
+        default=None,
+        max_length=120,
+    )
+
+
+@app.post(
+    "/ai/category-suggestion",
+    response_model=CategorySuggestion,
+)
+def get_category_suggestion(
+    request: CategorySuggestionRequest,
+    user=Depends(current_user),
+):
+    return suggest_category(
+        description=request.description,
+        merchant=request.merchant,
+    )
 
 # --------------------------------------------------
 # Submit expense

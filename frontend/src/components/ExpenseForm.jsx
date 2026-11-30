@@ -4,6 +4,7 @@ import { Upload, Send, CheckCircle } from 'lucide-react';
 import {
   extractReceipt,
   submitExpense,
+  suggestExpenseCategory,
 } from '../services/api';
 import { EXPENSE_CATEGORIES as CATEGORIES } from '../services/expenseCategories';
 
@@ -15,7 +16,8 @@ export default function ExpenseForm() {
   const [receipt, setReceipt] = useState(null);
   const [receiptSuggestion, setReceiptSuggestion] = useState(null);
   const [extracting, setExtracting] = useState(false);
-
+  const [categorySuggestion, setCategorySuggestion] = useState(null);
+  const [suggestingCategory, setSuggestingCategory] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -72,6 +74,27 @@ export default function ExpenseForm() {
       );
     } finally {
       setExtracting(false);
+    }
+  }
+
+  async function handleCategorySuggestion() {
+    if (!description.trim()) return;
+
+    setError('');
+    setSuggestingCategory(true);
+
+    try {
+      const result = await suggestExpenseCategory({
+        description: description.trim(),
+      });
+
+      setCategorySuggestion(result);
+    } catch (err) {
+      setError(
+        err.message || 'Unable to suggest a category.'
+      );
+    } finally {
+      setSuggestingCategory(false);
     }
   }
 
@@ -227,6 +250,60 @@ export default function ExpenseForm() {
           required
         />
         <small>{description.length}/1000 characters</small>
+      </div>
+
+      <div className="form-group">
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={handleCategorySuggestion}
+          disabled={
+            suggestingCategory ||
+            !description.trim()
+          }
+        >
+          {suggestingCategory
+            ? 'Suggesting...'
+            : 'Suggest category'}
+        </button>
+
+        {categorySuggestion && (
+          <div
+            className="ai-suggestion"
+            role="status"
+          >
+            {categorySuggestion.abstained ? (
+              <p>
+                {categorySuggestion.reason}
+              </p>
+            ) : (
+              <>
+                <p>
+                  Suggested category:{' '}
+                  <strong>
+                    {categorySuggestion.category}
+                  </strong>
+                  {' '}
+                  ({Math.round(
+                    categorySuggestion.confidence * 100
+                  )}% confidence)
+                </p>
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() =>
+                    setCategory(
+                      categorySuggestion.category
+                    )
+                  }
+                >
+                  Use suggestion
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="form-group">

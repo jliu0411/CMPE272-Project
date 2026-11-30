@@ -196,3 +196,19 @@ export async function extractReceipt(receipt) {
 
   return result;
 }
+
+export function suggestExpenseCategory({
+  description,
+  merchant,
+}) {
+  return authenticatedRequest(
+    '/ai/category-suggestion',
+    {
+      method: 'POST',
+      body: {
+        description,
+        merchant,
+      },
+    }
+  );
+}
