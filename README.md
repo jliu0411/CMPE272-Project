@@ -12,6 +12,7 @@ Employees can submit business expenses, upload receipts, and track reimbursement
 
 - User authentication and role-based access control
 - Expense submission and receipt uploads
+- Receipt total comparison in manager approval summaries
 - Expense history and status tracking
 - Reimbursement policy enforcement
 - Manager approval and rejection workflow (planned)
@@ -155,6 +156,9 @@ migrations that are still pending. Apply the numbered migrations before deployin
 that serves Expense History and Review requests.
 
 The application also uses a private Supabase Storage bucket named `expense-receipts`.
+Approval summaries read embedded PDF text and use local OCR for scans and photos. They compare the detected
+total and currency with the submitted expense. OCR supports PDF, JPEG, and PNG files up to 5 MB,
+with a limit of eight pages per PDF.
 
 Create test accounts through **Supabase → Authentication → Users**.
 

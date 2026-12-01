@@ -714,7 +714,6 @@ a {
 }
 
 .history-pagination,
-.approval-tabs,
 .review-actions {
   display: flex;
   flex-wrap: wrap;
@@ -731,31 +730,6 @@ a {
 .history-pagination {
   color: #475569;
   font-size: 14px;
-}
-
-.approval-tabs {
-  margin-bottom: 20px;
-}
-
-.expense-review-queue {
-  padding: 0 24px 24px;
-}
-
-.expense-review-queue article {
-  border-top: 1px solid #e2e8f0;
-  padding: 16px 0 4px;
-}
-
-.expense-review-queue h3 {
-  margin: 0;
-}
-
-.expense-review-queue dt {
-  font-weight: 600;
-}
-
-.expense-review-queue dd {
-  margin: 4px 0 12px;
 }
 
 .review-note {

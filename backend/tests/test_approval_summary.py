@@ -36,3 +36,9 @@ class ApprovalSummaryTests(unittest.TestCase):
         self.assertEqual(summary.submitted_amount, "USD 10.00")
         self.assertEqual(summary.receipt_amount, "USD 12.00")
         self.assertTrue(summary.amount_mismatch)
+
+    def test_receipt_comparison_requires_the_same_currency(self):
+        for text, expected in (("Total: USD 10.00", False), ("Total: CAD 10.00", True), ("Total: 10.00", None)):
+            with self.subTest(text=text):
+                summary = summarize_amount("10.00", "USD", parse_receipt_text(text))
+                self.assertIs(summary.amount_mismatch, expected)

@@ -25,6 +25,7 @@ from .ai import (
     ReceiptExtraction,
 )
 from .receipt_extraction import (
+    MAX_RECEIPT_SIZE,
     extract_text_from_bytes,
     parse_receipt_text,
 )
@@ -64,8 +65,6 @@ CATEGORIES = {
     "Equipment",
     "Other",
 }
-
-MAX_RECEIPT_SIZE = 5 * 1024 * 1024
 
 ALLOWED_TYPES = {
     "application/pdf": ".pdf",
@@ -131,7 +130,7 @@ def health():
     "/ai/receipts/extract",
     response_model=ReceiptExtraction,
 )
-async def extract_receipt_fields(
+def extract_receipt_fields(
     receipt: UploadFile = File(...),
     user=Depends(current_user),
 ):
@@ -810,7 +809,8 @@ def read_receipt_extraction(receipt) -> ReceiptExtraction:
         content = db.storage.from_("expense-receipts").download(receipt["storage_path"])
         text = extract_text_from_bytes(content, receipt["content_type"])
         return parse_receipt_text(text)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Receipt extraction failed (%s)", type(exc).__name__)
         return ReceiptExtraction(
             warnings=["Receipt could not be read. Review the original."]
         )

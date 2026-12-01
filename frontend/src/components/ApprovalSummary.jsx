@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown, ClipboardList } from 'lucide-react';
 import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 
@@ -61,18 +62,30 @@ export default function ApprovalSummary({ expenseId }) {
 
   if (!summary) {
     return (
-      <div>
-        <button type="button" onClick={loadSummary} disabled={loading}>
+      <div className="approval-summary">
+        <button className="approval-button approval-document" type="button" onClick={loadSummary} disabled={loading} aria-expanded="false">
+          <ClipboardList size={17} aria-hidden="true" />
           {loading ? 'Loading summary…' : 'View approval summary'}
+          <ChevronDown className="approval-chevron" size={16} aria-hidden="true" />
         </button>
-        {error && <p role="alert">{error}</p>}
+        {error && <p className="error-message" role="alert">{error}</p>}
       </div>
     );
   }
 
   return (
-    <section aria-label="Approval summary">
-      <h4>Approval summary</h4>
+    <section className="approval-summary approval-summary-open" aria-label="Approval summary">
+      <button
+        className="approval-button approval-document"
+        type="button"
+        aria-expanded="true"
+        disabled={dismissingCode !== null}
+        onClick={() => setSummary(null)}
+      >
+        <ClipboardList size={17} aria-hidden="true" />
+        Hide summary
+        <ChevronDown className="approval-chevron" size={16} aria-hidden="true" />
+      </button>
       <p>
         Expense form: {summary.category} · {summary.expense_date} ·{' '}
         {summary.currency} {Number(summary.submitted_amount).toFixed(2)}
@@ -80,24 +93,30 @@ export default function ApprovalSummary({ expenseId }) {
       <p><strong>Current policy</strong> — {summary.current_policy}</p>
       {summary.warnings.map((warning) => <p key={warning}>{warning}</p>)}
       {summary.receipts.map((receipt) => {
-        const comparison = receipt.amount_comparison;
-        let finding = 'There is insufficient receipt evidence to compare the amounts.';
-        if (comparison.amount_mismatch === true) finding = 'The form and receipt amounts differ.';
-        if (comparison.amount_mismatch === false) finding = 'The form and receipt amounts match.';
+        const { amount_mismatch: mismatch, receipt_amount: total } = receipt.amount_comparison;
+        const status = mismatch === false ? 'match' : mismatch === true ? 'mismatch' : 'unknown';
+        const finding = {
+          match: 'Total matches',
+          mismatch: 'Total or currency differs',
+          unknown: total ? 'Currency unclear' : 'Total unavailable',
+        }[status];
 
         return (
-          <div key={receipt.receipt_id}>
-            <p>
-              Receipt ({receipt.filename}): {comparison.receipt_amount ?? 'Total unavailable'}.
-              {' '}{finding}
-            </p>
+          <div key={receipt.receipt_id} className="approval-receipt-check">
+            <div className="approval-receipt-check-heading">
+              <div>
+                <strong>{receipt.filename}</strong>
+                {total && <p>Receipt total {total}</p>}
+              </div>
+              <span className="approval-receipt-check-status" data-status={status}>{finding}</span>
+            </div>
             {receipt.warnings.map((warning) => <p key={warning}>{warning}</p>)}
           </div>
         );
       })}
       {Boolean(summary.review_flags?.length) && (
-        <section aria-label="Review flags">
-          <h5>Review flags</h5>
+        <section className="approval-flags" aria-labelledby={`approval-flags-${expenseId}`}>
+          <h4 id={`approval-flags-${expenseId}`}>Review flags</h4>
           <ul>
             {summary.review_flags.map((flag) => (
               <li key={flag.code}>
@@ -107,6 +126,7 @@ export default function ApprovalSummary({ expenseId }) {
                 </ul>
                 <p>{flag.limitation}</p>
                 <button
+                  className="approval-button"
                   type="button"
                   aria-label={`Dismiss flag: ${flag.explanation}`}
                   disabled={dismissingCode !== null}
@@ -119,14 +139,7 @@ export default function ApprovalSummary({ expenseId }) {
           </ul>
         </section>
       )}
-      {dismissError && <p role="alert">{dismissError}</p>}
-      <button
-        type="button"
-        disabled={dismissingCode !== null}
-        onClick={() => setSummary(null)}
-      >
-        Hide summary
-      </button>
+      {dismissError && <p className="error-message" role="alert">{dismissError}</p>}
     </section>
   );
 }

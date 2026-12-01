@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { authenticatedRequest } from '../services/api';
 import { useApiData } from '../services/useApiData';
 import { DataStatus, Pagination } from './admin/AdminControls';
@@ -22,12 +23,12 @@ export default function ExpenseReviewQueue() {
   }
 
   return (
-    <section className="history-table-card" aria-labelledby="expense-review-queue-title">
-      <header className="history-toolbar">
+    <section className="approval-review-queue" aria-labelledby="expense-review-queue-title">
+      <header className="approval-queue-heading">
         <h2 id="expense-review-queue-title">Review requests for rejected expenses</h2>
-        <button type="button" className="history-refresh" disabled={loading}
+        <button type="button" className="approval-button" disabled={loading}
           onClick={() => setRevision((current) => current + 1)}>
-          Refresh
+          <RefreshCw size={15} aria-hidden="true" /> Refresh
         </button>
       </header>
       <div className="expense-review-queue">
@@ -35,10 +36,15 @@ export default function ExpenseReviewQueue() {
         <DataStatus loading={loading} error={error} empty={!requests.length} label="review requests" />
         {requests.map((request) => (
           <article key={request.expense_id}>
-            <h3>{request.category} · {formatMoney(request.amount, request.currency)}</h3>
-            <p className="muted">
-              {request.employee_name || 'Unnamed employee'} · Expense dated {EXPENSE_DATE.format(new Date(request.expense_date))}
-            </p>
+            <header className="approval-card-heading">
+              <div>
+                <h3>{request.category}</h3>
+                <p className="muted">
+                  {request.employee_name || 'Unnamed employee'} · {EXPENSE_DATE.format(new Date(request.expense_date))}
+                </p>
+              </div>
+              <strong className="approval-amount">{formatMoney(request.amount, request.currency)}</strong>
+            </header>
             <dl>
               <dt>Review requested</dt>
               <dd>{formatDate(request.created_at)}</dd>
@@ -72,11 +78,11 @@ export default function ExpenseReviewQueue() {
             </dl>
             {request.can_decide && (
               <div className="review-actions">
-                <button type="button" className="history-refresh"
+                <button type="button" className="approval-button approval-button-reject"
                   onClick={() => setSelectedDecision({ expenseId: request.expense_id, decision: 'denied' })}>
                   Deny review
                 </button>
-                <button type="button" className="primary-button"
+                <button type="button" className="approval-button approval-button-confirm"
                   onClick={() => setSelectedDecision({ expenseId: request.expense_id, decision: 'approved' })}>
                   Approve expense
                 </button>

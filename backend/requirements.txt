@@ -3,6 +3,7 @@ uvicorn[standard]
 supabase
 python-dotenv
 python-multipart
-pypdf
+pypdfium2>=5,<6
 Pillow
-pytesseract
+rapidocr==3.10.0
+onnxruntime>=1.23,<2

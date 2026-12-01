@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
+import { CalendarDays, Check, ChevronDown, ClipboardCheck, Clock, FileText, Inbox, MessageSquareText, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 import ExpenseReviewQueue from '../components/ExpenseReviewQueue';
 import ApprovalSummary from '../components/ApprovalSummary';
+import { formatMoney } from '../components/admin/adminData';
+import './ManagerApprovalsPage.css';
+
+const expenseDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 
 function ReceiptViewer({ receipt }) {
   const [open, setOpen] = useState(false);
@@ -56,26 +61,25 @@ function ReceiptViewer({ receipt }) {
   }
 
   return (
-    <div>
-      <button type="button" onClick={toggleReceipt} aria-expanded={open}>
-        {open ? 'Hide receipt' : 'View receipt'} · {receipt.original_name}
+    <div className="approval-receipt">
+      <button className="approval-button approval-document" type="button" onClick={toggleReceipt} aria-expanded={open}>
+        <FileText size={17} aria-hidden="true" />
+        <span>
+          {open ? 'Hide receipt' : 'View receipt'}
+          <small>{receipt.original_name}</small>
+        </span>
+        <ChevronDown className="approval-chevron" size={16} aria-hidden="true" />
       </button>
 
-      {open && !preview && !error && <p>Loading receipt…</p>}
-      {error && <p role="alert">{error}</p>}
+      {open && !preview && !error && <p className="muted" role="status">Loading receipt…</p>}
+      {error && <p role="alert" className="error-message">{error}</p>}
 
       {preview && (
         preview.type.startsWith('image/') ? (
-          <p>
-            <img
-              src={preview.url}
-              alt={`Receipt: ${receipt.original_name}`}
-              style={{ maxWidth: '100%', maxHeight: 480 }}
-            />
-          </p>
+          <img className="approval-receipt-preview" src={preview.url} alt={`Receipt: ${receipt.original_name}`} />
         ) : (
           <p>
-            <a href={preview.url} target="_blank" rel="noopener noreferrer">
+            <a className="approval-receipt-link" href={preview.url} target="_blank" rel="noopener noreferrer">
               Open PDF receipt
             </a>
           </p>
@@ -131,27 +135,30 @@ function DecisionControls({ expenseId, onSaved }) {
   }
 
   return (
-    <div>
-      <label>
-        Reason (required for rejection)
-        <textarea
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          disabled={saving}
-          rows={2}
-        />
+    <div className="approval-decision" aria-busy={saving}>
+      <label htmlFor={`approval-note-${expenseId}`}>
+        Decision note
+        <span>Required to reject</span>
       </label>
-      <div>
-        <button type="button" disabled={saving}
-          onClick={() => submitDecision('approved')}>
-          Approve
-        </button>
-        <button type="button" disabled={saving}
+      <textarea
+        id={`approval-note-${expenseId}`}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Add a note"
+        disabled={saving}
+        rows={2}
+      />
+      {error && <p className="error-message" role="alert">{error}</p>}
+      <div className="approval-decision-actions">
+        <button className="approval-button approval-button-reject" type="button" disabled={saving}
           onClick={() => submitDecision('rejected')}>
-          Reject
+          <X size={16} aria-hidden="true" /> Reject
+        </button>
+        <button className="approval-button approval-button-confirm" type="button" disabled={saving}
+          onClick={() => submitDecision('approved')}>
+          <Check size={16} aria-hidden="true" /> Approve
         </button>
       </div>
-      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
@@ -161,14 +168,13 @@ function AssignedApprovals() {
   const managerId = user?.id;
   const [requests, setRequests] = useState([]);
   const [decisionMessage, setDecisionMessage] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   function handleDecisionSaved(expenseId, status) {
     setRequests((current) => current.filter((item) => item.id !== expenseId));
     setDecisionMessage(`Expense ${status}.`);
   }
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
   useEffect(() => {
     if (!managerId) return;
     let active = true;
@@ -181,7 +187,7 @@ function AssignedApprovals() {
       try {
         const { data, error } = await supabase
           .from('expenses')
-	  .select('id, category, description, amount, currency, expense_date, receipts(id,original_name, storage_path)')
+          .select('id, category, description, amount, currency, expense_date, receipts(id,original_name, storage_path)')
           .eq('assigned_manager_id', managerId)
           .eq('status', 'pending')
           .order('created_at', { ascending: false });
@@ -201,36 +207,52 @@ function AssignedApprovals() {
 
   return (
     <section aria-labelledby="assigned-pending-title">
-      <h2 id="assigned-pending-title">Assigned pending requests</h2>
-        <p role="status">{decisionMessage}</p>
+      <header className="approval-queue-heading">
+        <h2 id="assigned-pending-title">Assigned pending requests</h2>
+        {!loading && !error && (
+          <span className="approval-count">{requests.length} pending</span>
+        )}
+      </header>
+      {decisionMessage && <p className="success-message" role="status">{decisionMessage}</p>}
 
-      {loading && <p>Loading pending requests…</p>}
-      {error && <p role="alert">{error}</p>}
+      {loading && <p className="approval-empty" role="status">Loading pending requests…</p>}
+      {error && <p className="error-message" role="alert">{error}</p>}
       {!loading && !error && requests.length === 0 && (
-        <p>No pending requests assigned to you.</p>
+        <div className="approval-empty">
+          <Inbox size={24} aria-hidden="true" />
+          <p>No pending requests assigned to you.</p>
+        </div>
       )}
 
-      {requests.map((request) => (
-        <article key={request.id}>
-          <h3>{request.category}</h3>
-          <p>{request.description}</p>
-	  {request.receipts?.length ? (
-	    request.receipts.map((receipt) => (
-	 	<ReceiptViewer key={receipt.id} receipt={receipt} />   
- 	    ))
-	  ) : (
-   	    <p>No receipt available.</p>
-	  )}
-          <p>
-            {request.expense_date} · {new Intl.NumberFormat('en-US', {
-              style: 'currency',
-              currency: request.currency,
-            }).format(request.amount)}
-          </p>
-          <ApprovalSummary expenseId={request.id} />		
-          <DecisionControls expenseId={request.id} onSaved={handleDecisionSaved} />
-        </article>
-      ))}
+      <div className="approval-card-list">
+        {requests.map((request) => (
+          <article className="approval-card" key={request.id} aria-labelledby={`approval-${request.id}`}>
+            <div className="approval-card-details">
+              <header className="approval-card-heading">
+                <div className="approval-card-title">
+                  <span className="approval-card-icon"><FileText size={21} aria-hidden="true" /></span>
+                  <div>
+                    <h3 id={`approval-${request.id}`}>{request.category}</h3>
+                    <time dateTime={request.expense_date}>
+                      <CalendarDays size={14} aria-hidden="true" />
+                      {expenseDate.format(new Date(request.expense_date))}
+                    </time>
+                  </div>
+                </div>
+                <strong className="approval-amount">{formatMoney(request.amount, request.currency)}</strong>
+              </header>
+              <p className="approval-description">{request.description}</p>
+              <div className="approval-evidence">
+                {request.receipts?.length ? request.receipts.map((receipt) => (
+                  <ReceiptViewer key={receipt.id} receipt={receipt} />
+                )) : <p className="approval-no-receipt"><FileText size={16} aria-hidden="true" /> No receipt attached</p>}
+                <ApprovalSummary expenseId={request.id} />
+              </div>
+            </div>
+            <DecisionControls expenseId={request.id} onSaved={handleDecisionSaved} />
+          </article>
+        ))}
+      </div>
     </section>
   );
 }
@@ -239,18 +261,22 @@ export default function ManagerApprovalsPage() {
   const [tab, setTab] = useState('pending');
 
   return (
-    <div className="history-page">
-      <div className="history-header">
-        <h1>Expense Approvals</h1>
-      </div>
-      <nav className="approval-tabs" aria-label="Expense approvals">
-        <button type="button" className={`history-filter${tab === 'pending' ? ' active' : ''}`}
+    <div className="manager-approvals">
+      <header className="approval-page-heading">
+        <span className="approval-page-icon"><ClipboardCheck size={25} aria-hidden="true" /></span>
+        <div>
+          <h1>Expense Approvals</h1>
+          <p>Review assigned expenses and requests to reconsider a decision.</p>
+        </div>
+      </header>
+      <nav className="manager-approval-tabs" aria-label="Expense approvals">
+        <button type="button"
           aria-pressed={tab === 'pending'} onClick={() => setTab('pending')}>
-          Pending approvals
+          <Clock size={16} aria-hidden="true" /> Pending approvals
         </button>
-        <button type="button" className={`history-filter${tab === 'reviews' ? ' active' : ''}`}
+        <button type="button"
           aria-pressed={tab === 'reviews'} onClick={() => setTab('reviews')}>
-          Review requests
+          <MessageSquareText size={16} aria-hidden="true" /> Review requests
         </button>
       </nav>
       {tab === 'pending' ? <AssignedApprovals /> : <ExpenseReviewQueue />}
