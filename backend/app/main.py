@@ -762,15 +762,7 @@ def get_unusual_amount_flag(expense, reviewer_id: str) -> ReviewFlag | None:
         approved_amounts=[Decimal(str(row["amount"])) for row in history or []],
     )
 
-@app.get("/expenses/{expense_id}/approval-summary")
-def get_approval_summary(
-    expense_id: uuid.UUID,
-    response: Response,
-    user=Depends(current_user),
-):
-    from .approval_summary import summarize_amount
-
-    reviewer_id = str(user.id)
+def get_assigned_review_expense(expense_id: uuid.UUID, reviewer_id: str, fields: str):
     profiles = (
         db.table("profiles")
         .select("role")
@@ -784,11 +776,7 @@ def get_approval_summary(
 
     expenses = (
         db.table("expenses")
-        .select(
-            "id,employee_id, category, amount, currency, expense_date, "
-            "possible_duplicate, created_at, "
-            "receipts(id, original_name, storage_path, content_type)"
-        )
+        .select(fields)
         .eq("id", str(expense_id))
         .eq("assigned_manager_id", reviewer_id)
         .limit(1)
@@ -798,7 +786,62 @@ def get_approval_summary(
     if not expenses:
         raise HTTPException(404, "Expense not found for this reviewer.")
 
-    expense = expenses[0]
+    return expenses[0]
+
+
+@app.post("/expenses/{expense_id}/review-flags/{flag_code}/dismiss", status_code=204)
+def dismiss_review_flag(
+    expense_id: uuid.UUID,
+    flag_code: Literal[
+        "possible_duplicate", "policy_conflict", "unusual_amount", "possible_receipt_match"
+    ],
+    user=Depends(current_user),
+):
+    reviewer_id = str(user.id)
+    get_assigned_review_expense(expense_id, reviewer_id, "id")
+    try:
+        db.table("expense_review_flag_dismissals").upsert(
+            {"expense_id": str(expense_id), "reviewer_id": reviewer_id, "flag_code": flag_code},
+            on_conflict="expense_id,reviewer_id,flag_code",
+            ignore_duplicates=True,
+            returning="minimal",
+        ).execute()
+    except (APIError, RequestError) as exc:
+        raise HTTPException(503, "Unable to save the flag dismissal.") from exc
+    return Response(status_code=204)
+
+
+def get_dismissed_flag_codes(expense_id: uuid.UUID, reviewer_id: str) -> set[str]:
+    try:
+        dismissals = (
+            db.table("expense_review_flag_dismissals")
+            .select("flag_code")
+            .eq("expense_id", str(expense_id))
+            .eq("reviewer_id", reviewer_id)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError) as exc:
+        raise HTTPException(503, "Unable to load flag dismissals.") from exc
+    return {row["flag_code"] for row in dismissals or []}
+
+@app.get("/expenses/{expense_id}/approval-summary")
+def get_approval_summary(
+    expense_id: uuid.UUID,
+    response: Response,
+    user=Depends(current_user),
+):
+    from .approval_summary import summarize_amount
+
+    reviewer_id = str(user.id)
+    expense = get_assigned_review_expense(
+        expense_id,
+        reviewer_id,
+        "id,employee_id, category, amount, currency, expense_date, "
+        "possible_duplicate, created_at, "
+        "receipts(id, original_name, storage_path, content_type)",
+    )
+
     comparisons = []
     extractions = []
     for receipt in expense.get("receipts") or []:
@@ -818,6 +861,11 @@ def get_approval_summary(
     current_policy, policy_flag = summarize_current_policy(expense)
     amount_flag = get_unusual_amount_flag(expense, reviewer_id)
     receipt_flag = get_receipt_match_flag(expense, reviewer_id, extractions)
+    flags = [
+        flag for flag in (duplicate_flag, policy_flag, amount_flag, receipt_flag)
+        if flag is not None
+    ]
+    dismissed_codes = get_dismissed_flag_codes(expense_id, reviewer_id) if flags else set()
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -826,10 +874,7 @@ def get_approval_summary(
         "submitted_amount": expense["amount"],
         "currency": expense["currency"],
 	    "current_policy": current_policy,
-        "review_flags": [
-            flag for flag in (duplicate_flag, policy_flag, amount_flag, receipt_flag)
-            if flag is not None
-        ],
+        "review_flags": [flag for flag in flags if flag.code not in dismissed_codes],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }
