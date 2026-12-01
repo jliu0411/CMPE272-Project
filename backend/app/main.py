@@ -34,6 +34,14 @@ from .receipt_extraction import (
 )
 
 from .category_suggestion import suggest_category
+from .review_flags import (
+    ReviewFlag,
+    policy_conflict_flag,
+    possible_duplicate_flag,
+    unusual_amount_flag,
+    receipt_match_key,
+    possible_receipt_match_flag,
+)
 
 # --------------------------------------------------
 # Configuration
@@ -672,7 +680,7 @@ def view_receipt(receipt_id: uuid.UUID, user=Depends(current_user)):
         },
     )
 
-def summarize_current_policy(expense):
+def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
     from httpx import HTTPError
     from postgrest.exceptions import APIError
 
@@ -686,7 +694,7 @@ def summarize_current_policy(expense):
             .data
         )
         if not profiles or not profiles[0].get("role"):
-            return "The employee’s current role is unavailable."
+            return "The employee’s current role is unavailable.", None
 
         role = profiles[0]["role"]
         category = expense["category"]
@@ -700,35 +708,61 @@ def summarize_current_policy(expense):
             .data
         )
     except (APIError, HTTPError):
-        return "The current reimbursement policy could not be loaded."
+        return "The current reimbursement policy could not be loaded.", None
 
     if not policies:
-        return f"No active {category} policy is configured for the {role} role."
+        return f"No active {category} policy is configured for the {role} role.", None
     if len(policies) > 1:
-        return f"Multiple active {category} policies match the {role} role. Review the policy settings."
+        return f"Multiple active {category} policies match the {role} role. Review the policy settings.", None
 
     policy = policies[0]
     limit = Decimal(str(policy["max_amount"]))
     amount = Decimal(str(expense["amount"]))
     comparison = "within" if amount <= limit else "above"
+    receipt_attached = bool(expense.get("receipts"))
     requirement = "required" if policy["receipt_required"] else "optional"
-    attachment = "present" if expense.get("receipts") else "missing"
+    attachment = "present" if receipt_attached else "missing"
 
     return (
         f"The submitted amount is {comparison} the {category} limit of "
         f"{expense['currency']} {limit:,.2f} per expense for the {role} role. "
-        f"Receipt {requirement}. Attachment {attachment}."
+        f"Receipt {requirement}. Attachment {attachment}.",
+        policy_conflict_flag(
+            amount=amount,
+            limit=limit,
+            currency=expense["currency"],
+            receipt_required=policy["receipt_required"],
+            receipt_attached=receipt_attached,
+        ),
     )
 
-@app.get("/expenses/{expense_id}/approval-summary")
-def get_approval_summary(
-    expense_id: uuid.UUID,
-    response: Response,
-    user=Depends(current_user),
-):
-    from .approval_summary import summarize_amount
+def get_unusual_amount_flag(expense, reviewer_id: str) -> ReviewFlag | None:
+    try:
+        history = (
+            db.table("expenses")
+            .select("amount")
+            .eq("employee_id", expense["employee_id"])
+            .eq("assigned_manager_id", reviewer_id)
+            .eq("category", expense["category"])
+            .eq("currency", expense["currency"])
+            .eq("status", "approved")
+            .lt("created_at", expense["created_at"])
+            .order("created_at", desc=True)
+            .order("id", desc=True)
+            .limit(20)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError):
+        return None
 
-    reviewer_id = str(user.id)
+    return unusual_amount_flag(
+        amount=Decimal(str(expense["amount"])),
+        currency=expense["currency"],
+        approved_amounts=[Decimal(str(row["amount"])) for row in history or []],
+    )
+
+def get_assigned_review_expense(expense_id: uuid.UUID, reviewer_id: str, fields: str):
     profiles = (
         db.table("profiles")
         .select("role")
@@ -742,10 +776,7 @@ def get_approval_summary(
 
     expenses = (
         db.table("expenses")
-        .select(
-            "id,employee_id, category, amount, currency, expense_date, "
-            "receipts(id, original_name, storage_path, content_type)"
-        )
+        .select(fields)
         .eq("id", str(expense_id))
         .eq("assigned_manager_id", reviewer_id)
         .limit(1)
@@ -755,19 +786,67 @@ def get_approval_summary(
     if not expenses:
         raise HTTPException(404, "Expense not found for this reviewer.")
 
-    expense = expenses[0]
+    return expenses[0]
+
+
+@app.post("/expenses/{expense_id}/review-flags/{flag_code}/dismiss", status_code=204)
+def dismiss_review_flag(
+    expense_id: uuid.UUID,
+    flag_code: Literal[
+        "possible_duplicate", "policy_conflict", "unusual_amount", "possible_receipt_match"
+    ],
+    user=Depends(current_user),
+):
+    reviewer_id = str(user.id)
+    get_assigned_review_expense(expense_id, reviewer_id, "id")
+    try:
+        db.table("expense_review_flag_dismissals").upsert(
+            {"expense_id": str(expense_id), "reviewer_id": reviewer_id, "flag_code": flag_code},
+            on_conflict="expense_id,reviewer_id,flag_code",
+            ignore_duplicates=True,
+            returning="minimal",
+        ).execute()
+    except (APIError, RequestError) as exc:
+        raise HTTPException(503, "Unable to save the flag dismissal.") from exc
+    return Response(status_code=204)
+
+
+def get_dismissed_flag_codes(expense_id: uuid.UUID, reviewer_id: str) -> set[str]:
+    try:
+        dismissals = (
+            db.table("expense_review_flag_dismissals")
+            .select("flag_code")
+            .eq("expense_id", str(expense_id))
+            .eq("reviewer_id", reviewer_id)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError) as exc:
+        raise HTTPException(503, "Unable to load flag dismissals.") from exc
+    return {row["flag_code"] for row in dismissals or []}
+
+@app.get("/expenses/{expense_id}/approval-summary")
+def get_approval_summary(
+    expense_id: uuid.UUID,
+    response: Response,
+    user=Depends(current_user),
+):
+    from .approval_summary import summarize_amount
+
+    reviewer_id = str(user.id)
+    expense = get_assigned_review_expense(
+        expense_id,
+        reviewer_id,
+        "id,employee_id, category, amount, currency, expense_date, "
+        "possible_duplicate, created_at, "
+        "receipts(id, original_name, storage_path, content_type)",
+    )
+
     comparisons = []
+    extractions = []
     for receipt in expense.get("receipts") or []:
-        try:
-            content = db.storage.from_("expense-receipts").download(
-                receipt["storage_path"]
-            )
-            text = extract_text_from_bytes(content, receipt["content_type"])
-            extraction = parse_receipt_text(text)
-        except Exception:
-            extraction = ReceiptExtraction(
-                warnings=["Receipt could not be read. Review the original."]
-            )
+        extraction = read_receipt_extraction(receipt)
+        extractions.append(extraction)
 
         comparisons.append({
             "receipt_id": receipt["id"],
@@ -778,6 +857,15 @@ def get_approval_summary(
             "warnings": extraction.warnings,
         })
 
+    duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
+    current_policy, policy_flag = summarize_current_policy(expense)
+    amount_flag = get_unusual_amount_flag(expense, reviewer_id)
+    receipt_flag = get_receipt_match_flag(expense, reviewer_id, extractions)
+    flags = [
+        flag for flag in (duplicate_flag, policy_flag, amount_flag, receipt_flag)
+        if flag is not None
+    ]
+    dismissed_codes = get_dismissed_flag_codes(expense_id, reviewer_id) if flags else set()
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -785,7 +873,47 @@ def get_approval_summary(
         "expense_date": expense["expense_date"],
         "submitted_amount": expense["amount"],
         "currency": expense["currency"],
-	"current_policy": summarize_current_policy(expense),
+	    "current_policy": current_policy,
+        "review_flags": [flag for flag in flags if flag.code not in dismissed_codes],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }
+
+def read_receipt_extraction(receipt) -> ReceiptExtraction:
+    try:
+        content = db.storage.from_("expense-receipts").download(receipt["storage_path"])
+        text = extract_text_from_bytes(content, receipt["content_type"])
+        return parse_receipt_text(text)
+    except Exception:
+        return ReceiptExtraction(
+            warnings=["Receipt could not be read. Review the original."]
+        )
+
+
+def get_receipt_match_flag(expense, reviewer_id: str, extractions) -> ReviewFlag | None:
+    current_keys = {
+        key for receipt in extractions if (key := receipt_match_key(receipt)) is not None
+    }
+    if not current_keys:
+        return None
+
+    try:
+        candidates = (
+            db.table("receipts")
+            .select("storage_path, content_type, expenses!inner(id)")
+            .eq("expenses.employee_id", expense["employee_id"])
+            .eq("expenses.assigned_manager_id", reviewer_id)
+            .lt("expenses.created_at", expense["created_at"])
+            .order("uploaded_at", desc=True)
+            .order("id", desc=True)
+            .limit(5)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError):
+        return None
+
+    for candidate in candidates or []:
+        if receipt_match_key(read_receipt_extraction(candidate)) in current_keys:
+            return possible_receipt_match_flag()
+    return None
