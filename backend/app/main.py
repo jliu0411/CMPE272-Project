@@ -34,6 +34,7 @@ from .receipt_extraction import (
 )
 
 from .category_suggestion import suggest_category
+from .review_flags import possible_duplicate_flag
 
 # --------------------------------------------------
 # Configuration
@@ -744,6 +745,7 @@ def get_approval_summary(
         db.table("expenses")
         .select(
             "id,employee_id, category, amount, currency, expense_date, "
+            "possible_duplicate, "
             "receipts(id, original_name, storage_path, content_type)"
         )
         .eq("id", str(expense_id))
@@ -778,6 +780,7 @@ def get_approval_summary(
             "warnings": extraction.warnings,
         })
 
+    duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -785,7 +788,8 @@ def get_approval_summary(
         "expense_date": expense["expense_date"],
         "submitted_amount": expense["amount"],
         "currency": expense["currency"],
-	"current_policy": summarize_current_policy(expense),
+	    "current_policy": summarize_current_policy(expense),
+        "review_flags": [duplicate_flag] if duplicate_flag else [],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }
