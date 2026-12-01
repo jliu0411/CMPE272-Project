@@ -34,7 +34,7 @@ from .receipt_extraction import (
 )
 
 from .category_suggestion import suggest_category
-from .review_flags import possible_duplicate_flag
+from .review_flags import ReviewFlag, policy_conflict_flag, possible_duplicate_flag
 
 # --------------------------------------------------
 # Configuration
@@ -673,7 +673,7 @@ def view_receipt(receipt_id: uuid.UUID, user=Depends(current_user)):
         },
     )
 
-def summarize_current_policy(expense):
+def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
     from httpx import HTTPError
     from postgrest.exceptions import APIError
 
@@ -712,13 +712,21 @@ def summarize_current_policy(expense):
     limit = Decimal(str(policy["max_amount"]))
     amount = Decimal(str(expense["amount"]))
     comparison = "within" if amount <= limit else "above"
+    receipt_attached = bool(expense.get("receipts"))
     requirement = "required" if policy["receipt_required"] else "optional"
-    attachment = "present" if expense.get("receipts") else "missing"
+    attachment = "present" if receipt_attached else "missing"
 
     return (
         f"The submitted amount is {comparison} the {category} limit of "
         f"{expense['currency']} {limit:,.2f} per expense for the {role} role. "
-        f"Receipt {requirement}. Attachment {attachment}."
+        f"Receipt {requirement}. Attachment {attachment}.",
+        policy_conflict_flag(
+            amount=amount,
+            limit=limit,
+            currency=expense["currency"],
+            receipt_required=policy["receipt_required"],
+            receipt_attached=receipt_attached,
+        ),
     )
 
 @app.get("/expenses/{expense_id}/approval-summary")
@@ -781,6 +789,7 @@ def get_approval_summary(
         })
 
     duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
+    current_policy, policy_flag = summarize_current_policy(expense)
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -788,8 +797,8 @@ def get_approval_summary(
         "expense_date": expense["expense_date"],
         "submitted_amount": expense["amount"],
         "currency": expense["currency"],
-	    "current_policy": summarize_current_policy(expense),
-        "review_flags": [duplicate_flag] if duplicate_flag else [],
+	    "current_policy": current_policy,
+        "review_flags": [flag for flag in (duplicate_flag, policy_flag) if flag is not None],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }
