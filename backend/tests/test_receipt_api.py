@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from types import SimpleNamespace
@@ -70,6 +71,63 @@ class ReceiptAPITests(unittest.TestCase):
         self.assertTrue(
             response.json()["requires_confirmation"]
         )
+    def test_unreadable_pdf_falls_back_to_manual_entry(self):
+        response = self.client.post(
+            "/ai/receipts/extract",
+            files={
+                "receipt": (
+                    "incomplete.pdf",
+                    b"%PDF-1.4\n",
+                    "application/pdf",
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        preview = response.json()
+        self.assertTrue(preview["requires_confirmation"])
+        self.assertIsNone(preview["total"]["value"])
+        self.assertTrue(
+            any("manually" in warning.lower() for warning in preview["warnings"]),
+            preview["warnings"],
+        )
+
+    def test_unreadable_receipt_logs_only_monitoring_fields(self):
+        filename = "private-test-filename.pdf"
+        receipt_text = "private-test-receipt-text"
+        token = "private-test-token"
+
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            response = self.client.post(
+                "/ai/receipts/extract",
+                headers={"Authorization": f"Bearer {token}"},
+                files={
+                    "receipt": (
+                        filename,
+                        f"%PDF-1.4\n{receipt_text}".encode(),
+                        "application/pdf",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        messages = [record.getMessage() for record in captured.records]
+        for private_value in (filename, receipt_text, token):
+            self.assertNotIn(private_value, "\n".join(messages))
+
+        events = [json.loads(msg) for msg in messages if msg.startswith("{")]
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual(set(event), {
+            "event", "operation", "status", "outcome",
+            "latency_ms", "estimated_model_cost_usd",
+        })
+        self.assertEqual(event["event"], "ai_request")
+        self.assertEqual(event["operation"], "receipt_extraction")
+        self.assertEqual(event["status"], 200)
+        self.assertEqual(event["outcome"], "fallback")
+        self.assertGreaterEqual(event["latency_ms"], 0)
+        self.assertEqual(event["estimated_model_cost_usd"], 0.0)
 
     def test_rejects_unsupported_receipt_type(self):
         response = self.client.post(
