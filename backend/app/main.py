@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from fastapi import Request
 from .ai_monitoring import monitor_ai_request
+from . import admin, policy_assistant, review_requests
 
 from fastapi import (
     Depends,
@@ -51,6 +52,7 @@ app.middleware("http")(monitor_ai_request)
 logger = logging.getLogger(__name__)
 app.include_router(admin.router)
 app.include_router(review_requests.router)
+app.include_router(policy_assistant.router)
 
 app.add_middleware(
     CORSMiddleware,
