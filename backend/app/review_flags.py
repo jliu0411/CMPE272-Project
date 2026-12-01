@@ -1,6 +1,13 @@
 from dataclasses import dataclass
-from decimal import Decimal
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from statistics import median
+from unicodedata import normalize
+
+from .ai import ReceiptExtraction
+
+
+ReceiptKey = tuple[str, date, str, Decimal]
 
 @dataclass(frozen=True)
 class ReviewFlag:
@@ -70,5 +77,37 @@ def unusual_amount_flag(
             f"{currency} {median_label}",
         ),
         limitation="Legitimate one-time costs can exceed the historical median.",
+        requires_human_review=False,
+    )
+
+def receipt_match_key(receipt: ReceiptExtraction) -> ReceiptKey | None:
+    merchant = receipt.merchant.value
+    date_text = receipt.expense_date.value
+    currency = receipt.currency.value
+    total = receipt.total.value
+    if not (merchant and date_text and currency and total):
+        return None
+
+    merchant_key = "".join(
+        char for char in normalize("NFKC", merchant).casefold() if char.isalnum()
+    )
+    try:
+        receipt_date = date(*map(int, date_text.replace("/", "-").split("-")))
+        amount = Decimal(total)
+    except (ValueError, TypeError, InvalidOperation):
+        return None
+    if not merchant_key or not amount.is_finite() or amount <= 0:
+        return None
+
+    return merchant_key, receipt_date, currency.upper(), amount
+
+
+def possible_receipt_match_flag() -> ReviewFlag:
+    return ReviewFlag(
+        code="possible_receipt_match",
+        severity="low",
+        explanation="An earlier receipt for this employee has matching extracted details.",
+        evidence=("Merchant", "Receipt date", "Currency", "Receipt total"),
+        limitation="Separate purchases can share these details, and receipt extraction can be inaccurate.",
         requires_human_review=False,
     )

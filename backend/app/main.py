@@ -39,6 +39,8 @@ from .review_flags import (
     policy_conflict_flag,
     possible_duplicate_flag,
     unusual_amount_flag,
+    receipt_match_key,
+    possible_receipt_match_flag,
 )
 
 # --------------------------------------------------
@@ -798,17 +800,10 @@ def get_approval_summary(
 
     expense = expenses[0]
     comparisons = []
+    extractions = []
     for receipt in expense.get("receipts") or []:
-        try:
-            content = db.storage.from_("expense-receipts").download(
-                receipt["storage_path"]
-            )
-            text = extract_text_from_bytes(content, receipt["content_type"])
-            extraction = parse_receipt_text(text)
-        except Exception:
-            extraction = ReceiptExtraction(
-                warnings=["Receipt could not be read. Review the original."]
-            )
+        extraction = read_receipt_extraction(receipt)
+        extractions.append(extraction)
 
         comparisons.append({
             "receipt_id": receipt["id"],
@@ -822,6 +817,7 @@ def get_approval_summary(
     duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
     current_policy, policy_flag = summarize_current_policy(expense)
     amount_flag = get_unusual_amount_flag(expense, reviewer_id)
+    receipt_flag = get_receipt_match_flag(expense, reviewer_id, extractions)
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -831,8 +827,48 @@ def get_approval_summary(
         "currency": expense["currency"],
 	    "current_policy": current_policy,
         "review_flags": [
-            flag for flag in (duplicate_flag, policy_flag, amount_flag) if flag is not None
+            flag for flag in (duplicate_flag, policy_flag, amount_flag, receipt_flag)
+            if flag is not None
         ],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }
+
+def read_receipt_extraction(receipt) -> ReceiptExtraction:
+    try:
+        content = db.storage.from_("expense-receipts").download(receipt["storage_path"])
+        text = extract_text_from_bytes(content, receipt["content_type"])
+        return parse_receipt_text(text)
+    except Exception:
+        return ReceiptExtraction(
+            warnings=["Receipt could not be read. Review the original."]
+        )
+
+
+def get_receipt_match_flag(expense, reviewer_id: str, extractions) -> ReviewFlag | None:
+    current_keys = {
+        key for receipt in extractions if (key := receipt_match_key(receipt)) is not None
+    }
+    if not current_keys:
+        return None
+
+    try:
+        candidates = (
+            db.table("receipts")
+            .select("storage_path, content_type, expenses!inner(id)")
+            .eq("expenses.employee_id", expense["employee_id"])
+            .eq("expenses.assigned_manager_id", reviewer_id)
+            .lt("expenses.created_at", expense["created_at"])
+            .order("uploaded_at", desc=True)
+            .order("id", desc=True)
+            .limit(5)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError):
+        return None
+
+    for candidate in candidates or []:
+        if receipt_match_key(read_receipt_extraction(candidate)) in current_keys:
+            return possible_receipt_match_flag()
+    return None
