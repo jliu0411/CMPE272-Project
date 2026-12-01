@@ -34,7 +34,12 @@ from .receipt_extraction import (
 )
 
 from .category_suggestion import suggest_category
-from .review_flags import ReviewFlag, policy_conflict_flag, possible_duplicate_flag
+from .review_flags import (
+    ReviewFlag,
+    policy_conflict_flag,
+    possible_duplicate_flag,
+    unusual_amount_flag,
+)
 
 # --------------------------------------------------
 # Configuration
@@ -729,6 +734,32 @@ def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
         ),
     )
 
+def get_unusual_amount_flag(expense, reviewer_id: str) -> ReviewFlag | None:
+    try:
+        history = (
+            db.table("expenses")
+            .select("amount")
+            .eq("employee_id", expense["employee_id"])
+            .eq("assigned_manager_id", reviewer_id)
+            .eq("category", expense["category"])
+            .eq("currency", expense["currency"])
+            .eq("status", "approved")
+            .lt("created_at", expense["created_at"])
+            .order("created_at", desc=True)
+            .order("id", desc=True)
+            .limit(20)
+            .execute()
+            .data
+        )
+    except (APIError, RequestError):
+        return None
+
+    return unusual_amount_flag(
+        amount=Decimal(str(expense["amount"])),
+        currency=expense["currency"],
+        approved_amounts=[Decimal(str(row["amount"])) for row in history or []],
+    )
+
 @app.get("/expenses/{expense_id}/approval-summary")
 def get_approval_summary(
     expense_id: uuid.UUID,
@@ -753,7 +784,7 @@ def get_approval_summary(
         db.table("expenses")
         .select(
             "id,employee_id, category, amount, currency, expense_date, "
-            "possible_duplicate, "
+            "possible_duplicate, created_at, "
             "receipts(id, original_name, storage_path, content_type)"
         )
         .eq("id", str(expense_id))
@@ -790,6 +821,7 @@ def get_approval_summary(
 
     duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
     current_policy, policy_flag = summarize_current_policy(expense)
+    amount_flag = get_unusual_amount_flag(expense, reviewer_id)
     response.headers["Cache-Control"] = "private, no-store"
     return {
         "expense_id": expense["id"],
@@ -798,7 +830,9 @@ def get_approval_summary(
         "submitted_amount": expense["amount"],
         "currency": expense["currency"],
 	    "current_policy": current_policy,
-        "review_flags": [flag for flag in (duplicate_flag, policy_flag) if flag is not None],
+        "review_flags": [
+            flag for flag in (duplicate_flag, policy_flag, amount_flag) if flag is not None
+        ],
         "receipts": comparisons,
         "warnings": [] if comparisons else ["No receipt attached."],
     }

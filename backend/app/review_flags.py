@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from statistics import median
 
 @dataclass(frozen=True)
 class ReviewFlag:
@@ -45,5 +46,29 @@ def policy_conflict_flag(
         explanation="The expense conflicts with the current reimbursement policy.",
         evidence=tuple(evidence),
         limitation="Policy settings may have changed since submission.",
+        requires_human_review=False,
+    )
+
+def unusual_amount_flag(
+    *, amount: Decimal, currency: str, approved_amounts: list[Decimal]
+) -> ReviewFlag | None:
+    if len(approved_amounts) < 5:
+        return None
+
+    typical_amount = median(approved_amounts)
+    if amount < typical_amount * 3:
+        return None
+
+    median_label = f"{typical_amount:,.3f}".removesuffix("0")
+    return ReviewFlag(
+        code="unusual_amount",
+        severity="low",
+        explanation="The submitted amount is at least three times the historical median.",
+        evidence=(
+            f"Submitted amount: {currency} {amount:,.2f}",
+            f"Median of {len(approved_amounts)} comparable approved expenses: "
+            f"{currency} {median_label}",
+        ),
+        limitation="Legitimate one-time costs can exceed the historical median.",
         requires_human_review=False,
     )
