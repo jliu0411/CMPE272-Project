@@ -671,3 +671,121 @@ def view_receipt(receipt_id: uuid.UUID, user=Depends(current_user)):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+def summarize_current_policy(expense):
+    from httpx import HTTPError
+    from postgrest.exceptions import APIError
+
+    try:
+        profiles = (
+            db.table("profiles")
+            .select("role")
+            .eq("id", expense["employee_id"])
+            .limit(1)
+            .execute()
+            .data
+        )
+        if not profiles or not profiles[0].get("role"):
+            return "The employee’s current role is unavailable."
+
+        role = profiles[0]["role"]
+        category = expense["category"]
+        policies = (
+            db.table("policies")
+            .select("max_amount, receipt_required")
+            .eq("role", role)
+            .ilike("category", category)
+            .eq("active", True)
+            .execute()
+            .data
+        )
+    except (APIError, HTTPError):
+        return "The current reimbursement policy could not be loaded."
+
+    if not policies:
+        return f"No active {category} policy is configured for the {role} role."
+    if len(policies) > 1:
+        return f"Multiple active {category} policies match the {role} role. Review the policy settings."
+
+    policy = policies[0]
+    limit = Decimal(str(policy["max_amount"]))
+    amount = Decimal(str(expense["amount"]))
+    comparison = "within" if amount <= limit else "above"
+    requirement = "required" if policy["receipt_required"] else "optional"
+    attachment = "present" if expense.get("receipts") else "missing"
+
+    return (
+        f"The submitted amount is {comparison} the {category} limit of "
+        f"{expense['currency']} {limit:,.2f} per expense for the {role} role. "
+        f"Receipt {requirement}. Attachment {attachment}."
+    )
+
+@app.get("/expenses/{expense_id}/approval-summary")
+def get_approval_summary(
+    expense_id: uuid.UUID,
+    response: Response,
+    user=Depends(current_user),
+):
+    from .approval_summary import summarize_amount
+
+    reviewer_id = str(user.id)
+    profiles = (
+        db.table("profiles")
+        .select("role")
+        .eq("id", reviewer_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not profiles or profiles[0]["role"] not in ("manager", "admin"):
+        raise HTTPException(403, "Reviewer access is required.")
+
+    expenses = (
+        db.table("expenses")
+        .select(
+            "id,employee_id, category, amount, currency, expense_date, "
+            "receipts(id, original_name, storage_path, content_type)"
+        )
+        .eq("id", str(expense_id))
+        .eq("assigned_manager_id", reviewer_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not expenses:
+        raise HTTPException(404, "Expense not found for this reviewer.")
+
+    expense = expenses[0]
+    comparisons = []
+    for receipt in expense.get("receipts") or []:
+        try:
+            content = db.storage.from_("expense-receipts").download(
+                receipt["storage_path"]
+            )
+            text = extract_text_from_bytes(content, receipt["content_type"])
+            extraction = parse_receipt_text(text)
+        except Exception:
+            extraction = ReceiptExtraction(
+                warnings=["Receipt could not be read. Review the original."]
+            )
+
+        comparisons.append({
+            "receipt_id": receipt["id"],
+            "filename": receipt["original_name"],
+            "amount_comparison": summarize_amount(
+                expense["amount"], expense["currency"], extraction
+            ),
+            "warnings": extraction.warnings,
+        })
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "expense_id": expense["id"],
+        "category": expense["category"],
+        "expense_date": expense["expense_date"],
+        "submitted_amount": expense["amount"],
+        "currency": expense["currency"],
+	"current_policy": summarize_current_policy(expense),
+        "receipts": comparisons,
+        "warnings": [] if comparisons else ["No receipt attached."],
+    }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../services/supabase';
 import ExpenseReviewQueue from '../components/ExpenseReviewQueue';
+import ApprovalSummary from '../components/ApprovalSummary';
 
 function ReceiptViewer({ receipt }) {
   const [open, setOpen] = useState(false);
@@ -227,6 +228,7 @@ function AssignedApprovals() {
               currency: request.currency,
             }).format(request.amount)}
           </p>
+          <ApprovalSummary expenseId={request.id} />		
           <DecisionControls expenseId={request.id} onSaved={handleDecisionSaved} />
         </article>
       ))}
