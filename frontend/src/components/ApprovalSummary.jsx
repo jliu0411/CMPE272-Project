@@ -5,16 +5,19 @@ export default function ApprovalSummary({ expenseId }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [dismissingCode, setDismissingCode] = useState(null);
+  const [dismissError, setDismissError] = useState('');
+  const api = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
   async function loadSummary() {
     setLoading(true);
     setError('');
+    setDismissError('');
     try {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error('Please sign in again.');
 
-      const api = import.meta.env.VITE_API_URL || 'http://localhost:8000';
       const response = await fetch(`${api}/expenses/${expenseId}/approval-summary`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -26,6 +29,33 @@ export default function ApprovalSummary({ expenseId }) {
       setError(err.message || 'Unable to load the summary.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function dismissFlag(code) {
+    setDismissingCode(code);
+    setDismissError('');
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error('Please sign in again.');
+
+      const response = await fetch(
+        `${api}/expenses/${expenseId}/review-flags/${encodeURIComponent(code)}/dismiss`,
+        { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) {
+        throw new Error(`Unable to dismiss the flag (${response.status}).`);
+      }
+
+      setSummary((current) => ({
+        ...current,
+        review_flags: (current.review_flags ?? []).filter((flag) => flag.code !== code),
+      }));
+    } catch (err) {
+      setDismissError(err.message || 'Unable to dismiss the flag.');
+    } finally {
+      setDismissingCode(null);
     }
   }
 
@@ -65,7 +95,38 @@ export default function ApprovalSummary({ expenseId }) {
           </div>
         );
       })}
-      <button type="button" onClick={() => setSummary(null)}>Hide summary</button>
+      {Boolean(summary.review_flags?.length) && (
+        <section aria-label="Review flags">
+          <h5>Review flags</h5>
+          <ul>
+            {summary.review_flags.map((flag) => (
+              <li key={flag.code}>
+                <p><strong>{flag.explanation}</strong></p>
+                <ul>
+                  {flag.evidence.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+                <p>{flag.limitation}</p>
+                <button
+                  type="button"
+                  aria-label={`Dismiss flag: ${flag.explanation}`}
+                  disabled={dismissingCode !== null}
+                  onClick={() => dismissFlag(flag.code)}
+                >
+                  {dismissingCode === flag.code ? 'Dismissing…' : 'Dismiss flag'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {dismissError && <p role="alert">{dismissError}</p>}
+      <button
+        type="button"
+        disabled={dismissingCode !== null}
+        onClick={() => setSummary(null)}
+      >
+        Hide summary
+      </button>
     </section>
   );
 }
