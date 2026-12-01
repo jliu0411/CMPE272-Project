@@ -4,6 +4,8 @@ from typing import Literal
 import uuid
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from fastapi import Request
+from .ai_monitoring import monitor_ai_request
 
 from fastapi import (
     Depends,
@@ -45,6 +47,7 @@ from .review_flags import (
 # --------------------------------------------------
 
 app = FastAPI(title="REMS API", version="0.1.0")
+app.middleware("http")(monitor_ai_request)
 logger = logging.getLogger(__name__)
 app.include_router(admin.router)
 app.include_router(review_requests.router)
@@ -131,6 +134,7 @@ def health():
     response_model=ReceiptExtraction,
 )
 def extract_receipt_fields(
+    request: Request,
     receipt: UploadFile = File(...),
     user=Depends(current_user),
 ):
@@ -144,6 +148,7 @@ def extract_receipt_fields(
         return parse_receipt_text(text)
 
     except Exception:
+        request.state.ai_fallback = True
         logger.warning(
             "Receipt extraction unavailable for content type %s",
             receipt.content_type,
