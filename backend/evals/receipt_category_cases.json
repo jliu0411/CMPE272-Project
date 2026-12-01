@@ -1,0 +1,38 @@
+[
+  {
+    "id": "meal-001",
+    "description": "Lunch at a restaurant with a client",
+    "receipt_text": "Merchant: Sample Bistro\nDate: 2026-11-12\nTotal: $18.75",
+    "expected_receipt": {
+      "merchant": "Sample Bistro",
+      "expense_date": "2026-11-12",
+      "total": "18.75",
+      "currency": "USD"
+    },
+    "expected_category": "Meals"
+  },
+  {
+    "id": "taxi-001",
+    "description": "Taxi from the airport to the client site",
+    "receipt_text": "Merchant: Sample Cab\nDate: 2026-11-13\nSubtotal: $20.00\nTax: $1.50\nTotal: $21.50",
+    "expected_receipt": {
+      "merchant": "Sample Cab",
+      "expense_date": "2026-11-13",
+      "total": "21.50",
+      "currency": "USD"
+    },
+    "expected_category": "Transportation"
+  },
+  {
+    "id": "unknown-001",
+    "description": "Business expense",
+    "receipt_text": "Merchant: Sample Vendor\nDate: 2026-11-14",
+    "expected_receipt": {
+      "merchant": "Sample Vendor",
+      "expense_date": "2026-11-14",
+      "total": null,
+      "currency": null
+    },
+    "expected_category": null
+  }
+]
