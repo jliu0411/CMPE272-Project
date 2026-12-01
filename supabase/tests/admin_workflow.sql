@@ -74,11 +74,8 @@ BEGIN
     RAISE EXCEPTION 'Manager elevated their own role';
   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
   END;
-  BEGIN
-    PERFORM public.rems_admin_change_role(admin_id, reviewer_id, 'employee');
-    RAISE EXCEPTION 'Reviewer demotion left a direct report';
-  EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL;
-  END;
+  ASSERT public.rems_admin_change_role(admin_id, reviewer_id, 'employee')->>'role' = 'employee';
+  PERFORM public.rems_admin_change_role(admin_id, reviewer_id, 'manager');
 
   active_policy := (public.rems_admin_save_policy(admin_id, NULL, policy_values)->>'id')::uuid;
   BEGIN
@@ -114,7 +111,12 @@ BEGIN
   END;
   PERFORM public.rems_submit_expense(employee_id, expense_id, 100.00, 'USD', 'Office Supplies', current_date, 'At the cap', receipt);
   ASSERT EXISTS (SELECT 1 FROM public.receipts r WHERE r.expense_id = fixture.expense_id AND r.storage_path = receipt->>'storage_path');
-  ASSERT EXISTS (SELECT 1 FROM public.expenses e WHERE e.id = expense_id AND e.assigned_manager_id = reviewer_id AND e.status = 'pending');
+  ASSERT EXISTS (SELECT 1 FROM public.expenses e WHERE e.id = expense_id AND e.assigned_manager_id IS NULL AND e.status = 'pending');
+  -- Legacy assignments remain visible in historical admin reports and audit events.
+  UPDATE public.expenses SET assigned_manager_id = reviewer_id WHERE id = expense_id;
+  ASSERT public.rems_reviewable_receipt(backup_id, (
+    SELECT r.id FROM public.receipts r WHERE r.expense_id = fixture.expense_id
+  ))->>'storage_path' = receipt->>'storage_path';
   stats := public.rems_admin_dashboard(admin_id);
   ASSERT stats->>'pending' = '1' AND stats#>>'{amounts,0,pending_amount}' = '100.00';
   BEGIN
@@ -136,6 +138,8 @@ BEGIN
   PERFORM public.rems_submit_expense(employee_id, second_expense_id, 75.05, 'USD', 'Office Supplies', current_date, 'Updated policy', NULL);
   PERFORM public.rems_submit_expense(employee_id, rejected_expense_id, 0.10, 'USD', 'Meals', current_date, 'No matching policy', NULL);
   PERFORM public.rems_submit_expense(reviewer_id, reviewer_expense_id, 100.01, 'USD', 'Office Supplies', current_date, 'Manager policy', NULL);
+  UPDATE public.expenses SET assigned_manager_id = reviewer_id WHERE id IN (second_expense_id, rejected_expense_id);
+  UPDATE public.expenses SET assigned_manager_id = admin_id WHERE id = reviewer_expense_id;
 
   result := public.rems_admin_change_manager(admin_id, employee_id, backup_id);
   ASSERT result->>'pending_moved' = '2';
@@ -145,11 +149,7 @@ BEGIN
     AND a.expense_id IN (second_expense_id, rejected_expense_id)) = 2;
   ASSERT NOT EXISTS (SELECT 1 FROM public.audit_logs a WHERE a.action = 'expense_reassigned'
     AND a.expense_id = fixture.expense_id);
-  BEGIN
-    PERFORM public.rems_review_expense(reviewer_id, second_expense_id, 'approved', NULL);
-    RAISE EXCEPTION 'Previous reviewer retained access after reassignment';
-  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
-  END;
+  ASSERT public.rems_reviewable_expense(reviewer_id, second_expense_id)->>'id' = second_expense_id::text;
   PERFORM public.rems_review_expense(backup_id, second_expense_id, 'approved', NULL);
   PERFORM public.rems_review_expense(backup_id, rejected_expense_id, 'rejected', 'Outside reimbursement scope');
   PERFORM public.rems_admin_change_manager(admin_id, employee_id, NULL);
@@ -236,8 +236,8 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000004', true);
 DO $$
 BEGIN
-  ASSERT (SELECT count(*) FROM public.expenses) = 2;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = '20000000-0000-0000-0000-000000000001');
+  ASSERT (SELECT count(*) FROM public.expenses) = 3;
+  ASSERT NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = '20000000-0000-0000-0000-000000000004');
   ASSERT NOT EXISTS (SELECT 1 FROM public.audit_logs);
 END;
 $$;

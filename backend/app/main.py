@@ -19,7 +19,7 @@ from httpx import RequestError
 from pydantic import BaseModel, Field
 
 from . import admin, review_requests
-from .dependencies import FRONTEND_URL, current_user, db
+from .dependencies import FRONTEND_URL, current_user, db, execute_rpc
 from .ai import (
     CategorySuggestion,
     ReceiptExtraction,
@@ -239,7 +239,7 @@ def create_expense(
         # 2. Load the authenticated employee's profile
         profile_result = (
             db.table("profiles")
-            .select("id, role, manager_id")
+            .select("id, role")
             .eq("id", str(user.id))
             .single()
             .execute()
@@ -250,38 +250,7 @@ def create_expense(
         if not profile:
             raise HTTPException(404, "Employee profile not found")
 
-        manager_id = profile.get("manager_id")
-
-        if not manager_id:
-            raise HTTPException(
-                409,
-                "No manager assigned. Contact an administrator.",
-            )
-
-        # 3. Check that the assigned manager is valid
-        manager_result = (
-            db.table("profiles")
-            .select("id, role")
-            .eq("id", manager_id)
-            .single()
-            .execute()
-        )
-
-        manager = manager_result.data
-
-        if not manager or manager["role"] not in ("manager", "admin"):
-            raise HTTPException(
-                409,
-                "Assigned reviewer is not a manager or admin",
-            )
-
-        if manager_id == str(user.id):
-            raise HTTPException(
-                409,
-                "Employees cannot approve their own expenses",
-            )
-
-        # 4. Check active reimbursement policy, if configured
+        # Check the active reimbursement policy, if configured.
         policy_result = (
             db.table("policies")
             .select("max_amount, receipt_required")
@@ -337,7 +306,6 @@ def create_expense(
             db.table("expenses")
             .insert({
                 "employee_id": str(user.id),
-                "assigned_manager_id": manager_id,
                 "amount": str(value),
                 "currency": currency,
                 "category": category,
@@ -442,156 +410,27 @@ def submit_decision_for_expense_approval(
     reason: str | None = None,
     user=Depends(current_user),
 ):
-    expense_id = str(expense_id)
-    reviewer_id = str(user.id)
     reason = (reason or "").strip() or None
-
     if decision == "rejected" and reason is None:
         raise HTTPException(422, "A rejection reason is required.")
 
-    try:
-        reviewers = (
-            db.table("profiles").select("role").eq("id", reviewer_id).limit(1).execute().data
-        )
-        role = reviewers[0]["role"] if reviewers else None
-        if role not in ("manager", "admin"):
-            raise HTTPException(403, "Reviewer access is required.")
+    return execute_rpc(
+        db, "rems_review_expense",
+        {
+            "p_reviewer_id": str(user.id), "p_expense_id": str(expense_id),
+            "p_decision": decision, "p_reason": reason,
+        },
+        "Unable to save the expense decision.",
+    )
 
-        expenses = (
-            db.table("expenses")
-            .select("id, employee_id, assigned_manager_id, status")
-            .eq("id", expense_id)
-            .limit(1)
-            .execute()
-            .data
-        )
-        if not expenses:
-            raise HTTPException(404, "Expense not found.")
 
-        expense = expenses[0]
-        if expense["employee_id"] == reviewer_id or (
-            role == "manager" and expense["assigned_manager_id"] != reviewer_id
-        ):
-            raise HTTPException(403, "You cannot review this expense.")
-
-        if expense["status"] != "pending":
-            raise HTTPException(409, "This expense has already been reviewed.")
-
-        approvals = (
-            db.table("approvals")
-            .select("id, reviewer_id, decision, reason, decided_at")
-            .eq("expense_id", expense_id)
-            .limit(2)
-            .execute()
-            .data
-        )
-        if len(approvals) > 1:
-            raise HTTPException(409, "This expense has multiple existing approval records.")
-
-        if approvals:
-            approval = approvals[0]
-            if (
-                approval["reviewer_id"],
-                approval["decision"],
-                (approval["reason"] or "").strip() or None,
-            ) != (reviewer_id, decision, reason):
-                raise HTTPException(409, "A different decision is already saved.")
-        else:
-            # The existing primary key stops simultaneous inserts for the same expense.
-            approval_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"urn:rems:expense-approval:{expense_id}"))
-            inserted = (
-                db.table("approvals")
-                .upsert(
-                    {
-                        "id": approval_id,
-                        "expense_id": expense_id,
-                        "reviewer_id": reviewer_id,
-                        "decision": decision,
-                        "reason": reason,
-                    },
-                    on_conflict="id",
-                    ignore_duplicates=True,
-                    default_to_null=False,
-                )
-                .select("id, decided_at")
-                .execute()
-                .data
-            )
-            if not inserted:
-                raise HTTPException(409, "Another request already recorded a decision.")
-
-            approval = inserted[0]
-
-        decided_at = approval["decided_at"]
-        audit_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"urn:rems:approval-audit:{approval['id']}"))
-        db.table("audit_logs").upsert(
-            {
-                "id": audit_id,
-                "expense_id": expense_id,
-                "actor_id": reviewer_id,
-                "action": f"expense_{decision}",
-                "details": {"previous_status": "pending", "status": decision},
-                "created_at": decided_at,
-            },
-            on_conflict="id",
-            ignore_duplicates=True,
-            returning="minimal",
-        ).execute()
-
-        # An identical retry can complete the status update after an interrupted request.
-        update = (
-            db.table("expenses")
-            .update({"status": decision, "updated_at": decided_at})
-            .eq("id", expense_id)
-            .eq("status", "pending")
-        )
-        if role == "manager":
-            update = update.eq("assigned_manager_id", reviewer_id)
-
-        updated = update.select("id, status").execute().data
-        if not updated:
-            raise HTTPException(409, "The expense changed while you were reviewing it.")
-
-    except (APIError, RequestError) as exc:
-        logger.exception("Unable to save decision for expense %s", expense_id)
-        raise HTTPException(500, "Unable to save the decision. Retry with the same values.") from exc
-
-    return {
-        "expense_id": updated[0]["id"],
-        "approval_id": approval["id"],
-        "status": updated[0]["status"],
-        "decided_at": decided_at,
-        "message": "Expense decision submitted successfully",
-    }
-    
 @app.get("/receipts/{receipt_id}/view")
 def view_receipt(receipt_id: uuid.UUID, user=Depends(current_user)):
-    reviewer_id = str(user.id)
-
-    profiles = (
-        db.table("profiles")
-        .select("role")
-        .eq("id", reviewer_id)
-        .limit(1)
-        .execute()
-        .data
+    receipt = execute_rpc(
+        db, "rems_reviewable_receipt",
+        {"p_reviewer_id": str(user.id), "p_receipt_id": str(receipt_id)},
+        "Unable to load the receipt.",
     )
-    if not profiles or profiles[0]["role"] not in ("manager", "admin"):
-        raise HTTPException(403, "Reviewer access is required.")
-
-    receipts = (
-        db.table("receipts")
-        .select("storage_path, content_type, expenses!inner(assigned_manager_id)")
-        .eq("id", str(receipt_id))
-        .eq("expenses.assigned_manager_id", reviewer_id)
-        .limit(1)
-        .execute()
-        .data
-    )
-    if not receipts:
-        raise HTTPException(404, "Receipt not found for this reviewer.")
-
-    receipt = receipts[0]
     content = db.storage.from_("expense-receipts").download(
         receipt["storage_path"]
     )
@@ -661,13 +500,12 @@ def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
         ),
     )
 
-def get_unusual_amount_flag(expense, reviewer_id: str) -> ReviewFlag | None:
+def get_unusual_amount_flag(expense) -> ReviewFlag | None:
     try:
         history = (
             db.table("expenses")
             .select("amount")
             .eq("employee_id", expense["employee_id"])
-            .eq("assigned_manager_id", reviewer_id)
             .eq("category", expense["category"])
             .eq("currency", expense["currency"])
             .eq("status", "approved")
@@ -687,31 +525,12 @@ def get_unusual_amount_flag(expense, reviewer_id: str) -> ReviewFlag | None:
         approved_amounts=[Decimal(str(row["amount"])) for row in history or []],
     )
 
-def get_assigned_review_expense(expense_id: uuid.UUID, reviewer_id: str, fields: str):
-    profiles = (
-        db.table("profiles")
-        .select("role")
-        .eq("id", reviewer_id)
-        .limit(1)
-        .execute()
-        .data
+def get_reviewable_expense(expense_id: uuid.UUID, reviewer_id: str):
+    return execute_rpc(
+        db, "rems_reviewable_expense",
+        {"p_reviewer_id": reviewer_id, "p_expense_id": str(expense_id)},
+        "Unable to load the expense for review.",
     )
-    if not profiles or profiles[0]["role"] not in ("manager", "admin"):
-        raise HTTPException(403, "Reviewer access is required.")
-
-    expenses = (
-        db.table("expenses")
-        .select(fields)
-        .eq("id", str(expense_id))
-        .eq("assigned_manager_id", reviewer_id)
-        .limit(1)
-        .execute()
-        .data
-    )
-    if not expenses:
-        raise HTTPException(404, "Expense not found for this reviewer.")
-
-    return expenses[0]
 
 
 @app.post("/expenses/{expense_id}/review-flags/{flag_code}/dismiss", status_code=204)
@@ -723,7 +542,7 @@ def dismiss_review_flag(
     user=Depends(current_user),
 ):
     reviewer_id = str(user.id)
-    get_assigned_review_expense(expense_id, reviewer_id, "id")
+    get_reviewable_expense(expense_id, reviewer_id)
     try:
         db.table("expense_review_flag_dismissals").upsert(
             {"expense_id": str(expense_id), "reviewer_id": reviewer_id, "flag_code": flag_code},
@@ -759,13 +578,7 @@ def get_approval_summary(
     from .approval_summary import summarize_amount
 
     reviewer_id = str(user.id)
-    expense = get_assigned_review_expense(
-        expense_id,
-        reviewer_id,
-        "id,employee_id, category, amount, currency, expense_date, "
-        "possible_duplicate, created_at, "
-        "receipts(id, original_name, storage_path, content_type)",
-    )
+    expense = get_reviewable_expense(expense_id, reviewer_id)
 
     comparisons = []
     extractions = []
@@ -784,8 +597,8 @@ def get_approval_summary(
 
     duplicate_flag = possible_duplicate_flag(expense["possible_duplicate"])
     current_policy, policy_flag = summarize_current_policy(expense)
-    amount_flag = get_unusual_amount_flag(expense, reviewer_id)
-    receipt_flag = get_receipt_match_flag(expense, reviewer_id, extractions)
+    amount_flag = get_unusual_amount_flag(expense)
+    receipt_flag = get_receipt_match_flag(expense, extractions)
     flags = [
         flag for flag in (duplicate_flag, policy_flag, amount_flag, receipt_flag)
         if flag is not None
@@ -816,7 +629,7 @@ def read_receipt_extraction(receipt) -> ReceiptExtraction:
         )
 
 
-def get_receipt_match_flag(expense, reviewer_id: str, extractions) -> ReviewFlag | None:
+def get_receipt_match_flag(expense, extractions) -> ReviewFlag | None:
     current_keys = {
         key for receipt in extractions if (key := receipt_match_key(receipt)) is not None
     }
@@ -828,7 +641,6 @@ def get_receipt_match_flag(expense, reviewer_id: str, extractions) -> ReviewFlag
             db.table("receipts")
             .select("storage_path, content_type, expenses!inner(id)")
             .eq("expenses.employee_id", expense["employee_id"])
-            .eq("expenses.assigned_manager_id", reviewer_id)
             .lt("expenses.created_at", expense["created_at"])
             .order("uploaded_at", desc=True)
             .order("id", desc=True)

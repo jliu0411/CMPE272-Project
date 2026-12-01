@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Check, ChevronDown, ClipboardCheck, Clock, FileText, Inbox, MessageSquareText, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ClipboardCheck, Clock, FileText, Inbox, MessageSquareText, RefreshCw, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
@@ -163,20 +163,21 @@ function DecisionControls({ expenseId, onSaved }) {
   );
 }
 
-function AssignedApprovals() {
+function PendingApprovals() {
   const { user } = useAuth();
-  const managerId = user?.id;
+  const reviewerId = user?.id;
   const [requests, setRequests] = useState([]);
   const [decisionMessage, setDecisionMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
 
   function handleDecisionSaved(expenseId, status) {
     setRequests((current) => current.filter((item) => item.id !== expenseId));
     setDecisionMessage(`Expense ${status}.`);
   }
   useEffect(() => {
-    if (!managerId) return;
+    if (!reviewerId) return;
     let active = true;
 
     async function loadRequests() {
@@ -187,8 +188,8 @@ function AssignedApprovals() {
       try {
         const { data, error } = await supabase
           .from('expenses')
-          .select('id, category, description, amount, currency, expense_date, receipts(id,original_name, storage_path)')
-          .eq('assigned_manager_id', managerId)
+          .select('id, category, description, amount, currency, expense_date, receipts(id, original_name)')
+          .neq('employee_id', reviewerId)
           .eq('status', 'pending')
           .order('created_at', { ascending: false });
 
@@ -203,15 +204,21 @@ function AssignedApprovals() {
 
     loadRequests();
     return () => { active = false; };
-  }, [managerId]);
+  }, [reviewerId, revision]);
 
   return (
-    <section aria-labelledby="assigned-pending-title">
-      <header className="approval-queue-heading">
-        <h2 id="assigned-pending-title">Assigned pending requests</h2>
-        {!loading && !error && (
-          <span className="approval-count">{requests.length} pending</span>
-        )}
+    <section aria-labelledby="pending-expenses-title">
+      <header className="approval-queue-heading approval-queue-toolbar">
+        <div className="approval-queue-heading-label">
+          <h2 id="pending-expenses-title">Pending expense requests</h2>
+          {!loading && !error && (
+            <span className="approval-count">{requests.length} pending</span>
+          )}
+        </div>
+        <button type="button" className="approval-button" disabled={loading}
+          onClick={() => setRevision((current) => current + 1)}>
+          <RefreshCw size={15} aria-hidden="true" /> Refresh
+        </button>
       </header>
       {decisionMessage && <p className="success-message" role="status">{decisionMessage}</p>}
 
@@ -220,7 +227,7 @@ function AssignedApprovals() {
       {!loading && !error && requests.length === 0 && (
         <div className="approval-empty">
           <Inbox size={24} aria-hidden="true" />
-          <p>No pending requests assigned to you.</p>
+          <p>No pending expense requests.</p>
         </div>
       )}
 
@@ -266,7 +273,7 @@ export default function ManagerApprovalsPage() {
         <span className="approval-page-icon"><ClipboardCheck size={25} aria-hidden="true" /></span>
         <div>
           <h1>Expense Approvals</h1>
-          <p>Review assigned expenses and requests to reconsider a decision.</p>
+          <p>Review pending expenses and requests to reconsider a decision.</p>
         </div>
       </header>
       <nav className="manager-approval-tabs" aria-label="Expense approvals">
@@ -279,7 +286,7 @@ export default function ManagerApprovalsPage() {
           <MessageSquareText size={16} aria-hidden="true" /> Review requests
         </button>
       </nav>
-      {tab === 'pending' ? <AssignedApprovals /> : <ExpenseReviewQueue />}
+      {tab === 'pending' ? <PendingApprovals /> : <ExpenseReviewQueue />}
     </div>
   );
 }

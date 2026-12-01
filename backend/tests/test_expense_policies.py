@@ -14,13 +14,10 @@ with patch.dict(os.environ, {
 
 class ExpensePolicyTests(unittest.TestCase):
     def setUp(self):
-        self.profile = {"id": "submitter", "role": "employee", "manager_id": "reviewer"}
+        self.profile = {"id": "submitter", "role": "employee"}
         self.profiles = Mock()
         profile_query = self.profiles.select.return_value.eq.return_value.single.return_value
-        profile_query.execute.side_effect = [
-            SimpleNamespace(data=self.profile),
-            SimpleNamespace(data={"id": "reviewer", "role": "manager"}),
-        ]
+        profile_query.execute.return_value = SimpleNamespace(data=self.profile)
 
         # Fictional values for exercising the API with two roles.
         self.policy_rows = {
@@ -84,6 +81,7 @@ class ExpensePolicyTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201, response.text)
         self.expenses.insert.assert_called_once()
+        self.assertNotIn("assigned_manager_id", self.expenses.insert.call_args.args[0])
         self.db.storage.from_.return_value.upload.assert_called_once()
 
     def test_rejects_amount_above_the_cap(self):
@@ -124,6 +122,7 @@ class ExpensePolicyTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201, response.text)
         self.expenses.insert.assert_called_once()
+        self.assertNotIn("assigned_manager_id", self.expenses.insert.call_args.args[0])
 
     def test_accepts_expense_when_no_active_rule_matches(self):
         response = self.submit("100.01", category="Meals")

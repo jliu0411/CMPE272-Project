@@ -151,7 +151,7 @@ Apply the SQL files in [supabase/migrations](supabase/migrations) through the Su
 For a new project, start with `initial_schema.sql`, then apply
 `add_expense_duplicate_check.sql` and `add_expense_review_flag_dismissals.sql`.
 Apply the numbered migrations in ascending order, from `202611280001_admin_dashboard.sql`
-through `202611280006_expense_review_decisions.sql`. On an existing project, apply only the
+through `202611280007_role_based_expense_reviews.sql`. On an existing project, apply only the
 migrations that are still pending. Apply the numbered migrations before deploying a backend
 that serves Expense History and Review requests.
 
@@ -162,7 +162,8 @@ with a limit of eight pages per PDF.
 
 Create test accounts through **Supabase → Authentication → Users**.
 
-For expense submissions, each test employee must have an assigned manager in the `profiles` table.
+Managers can review any employee's expenses. Administrators can review any other user's expenses,
+including manager submissions. Role-based review applies to pending approvals and reconsideration requests.
 
 ### 5. Run the Application
 
@@ -198,10 +199,10 @@ Once both servers are running:
 | Backend doesn't start | Install dependencies using `requirements.txt` |
 | Supabase connection fails | Verify environment variables |
 | Login fails | Verify the user exists in Supabase Auth |
-| Expense submission fails | Ensure FastAPI is running and the employee has an assigned manager |
+| Expense submission fails | Ensure FastAPI is running and the submitted expense meets its reimbursement policy |
 | Expense History is empty | Confirm expenses exist for the logged-in user |
 | Expense History returns 404 locally | Check that `VITE_API_URL` points to the REMS API on port 8010 and that `/docs` shows **REMS API**. Restart Vite after changing the URL. |
-| Review requests return 404 or fail to save | Verify the deployed backend includes the review routes and Supabase has the numbered migrations through `202611280006_expense_review_decisions.sql` |
+| Approval queues are incomplete or decisions fail to save | Verify the backend is current and Supabase has the numbered migrations through `202611280007_role_based_expense_reviews.sql` |
 
 ## Security
 

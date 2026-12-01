@@ -2,8 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 
-const { auth } = vi.hoisted(() => ({
+const { auth, pendingQueue, exclude } = vi.hoisted(() => ({
   auth: { user: { id: 'employee', email: 'employee@example.test' }, profile: {}, loading: false },
+  pendingQueue: { expenses: [] },
+  exclude: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -12,7 +14,12 @@ vi.mock('../context/AuthContext', () => ({
 }));
 
 vi.mock('../services/supabase', () => {
-  const query = { select: () => query, eq: () => query, order: async () => ({ data: [] }) };
+  const query = {
+    select: () => query,
+    eq: () => query,
+    neq: (...params) => { exclude(...params); return query; },
+    order: async () => ({ data: pendingQueue.expenses }),
+  };
   return {
     isConfigured: true,
     supabase: {
@@ -42,6 +49,8 @@ beforeAll(() => {
 beforeEach(() => {
   window.history.replaceState({}, '', '/expenses');
   auth.profile = { role: 'employee', full_name: 'Jamie Employee' };
+  pendingQueue.expenses = [];
+  exclude.mockClear();
   let submittedRequest = null;
   let reviewDecision = null;
   fetchApi = vi.fn((url, options) => {
@@ -63,7 +72,6 @@ beforeEach(() => {
         total: 1,
         review_requests: [{
           ...expense, expense_id: 'expense', employee_name: 'Jamie Employee',
-          manager_name: 'Morgan Reviewer', assigned_manager_id: 'manager',
           reason: note, created_at: '2025-01-02T12:00:00Z',
           can_decide: !reviewDecision, ...reviewDecision,
         }],
@@ -114,6 +122,17 @@ test('an employee can request review and see the saved request in Expense Histor
   expect(saved.queryByRole('button', { name: 'Submit review request' })).not.toBeInTheDocument();
 });
 
+test.each(['manager', 'admin'])('the %s pending queue displays expenses with no assigned reviewer', async (role) => {
+  window.history.replaceState({}, '', '/approvals');
+  auth.profile = { role, full_name: 'Morgan Reviewer' };
+  pendingQueue.expenses = [{ ...expense, status: 'pending', receipts: [] }];
+  render(<App />);
+
+  const card = within(await screen.findByRole('article', { name: 'Meals' }));
+  expect(card.getByRole('button', { name: 'Approve' })).toBeVisible();
+  expect(exclude).toHaveBeenCalledWith('employee_id', auth.user.id);
+});
+
 test.each(['manager', 'admin'])('a %s can open the review request queue from Approvals', async (role) => {
   const user = userEvent.setup();
   window.history.replaceState({}, '', '/approvals');
@@ -124,7 +143,6 @@ test.each(['manager', 'admin'])('a %s can open the review request queue from App
   const queue = within(await screen.findByRole('region', { name: 'Review requests for rejected expenses' }));
   expect(await queue.findByText(note)).toBeVisible();
   expect(queue.getByText(expense.rejection_reason)).toBeVisible();
-  expect(queue.getByText('Morgan Reviewer', { selector: 'dd' })).toBeVisible();
   const request = fetchApi.mock.calls.find(([url]) => new URL(url).pathname === '/review-requests');
   expect(request[1].headers.Authorization).toBe('Bearer test-jwt');
 });
@@ -140,7 +158,7 @@ test('a manager can approve a reviewed expense and the employee sees the outcome
   const approval = within(screen.getByRole('dialog', { name: 'Approve expense' }));
   await user.type(approval.getByLabelText('Approval note (optional)'), 'Business purpose confirmed.');
   await user.click(approval.getByRole('button', { name: 'Approve expense' }));
-  expect(await screen.findByText('Review approved', { selector: 'dd' })).toBeVisible();
+  expect(await screen.findByText('Review approved')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Deny review' })).not.toBeInTheDocument();
   const [, options] = fetchApi.mock.calls.find(([, request]) => request.method === 'PATCH');
   expect(options.headers.Authorization).toBe('Bearer test-jwt');
@@ -173,7 +191,7 @@ test('a manager can deny a review after entering a reason', async () => {
 
   await user.type(denial.getByLabelText('Denial reason'), 'Still missing documentation.');
   await user.click(denial.getByRole('button', { name: 'Deny review' }));
-  expect(await screen.findByText('Review denied', { selector: 'dd' })).toBeVisible();
+  expect(await screen.findByText('Review denied')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Approve expense' })).not.toBeInTheDocument();
   expect(screen.getByText('Still missing documentation.')).toBeVisible();
 });

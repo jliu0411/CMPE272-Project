@@ -67,7 +67,6 @@ export default function ExpenseOverview({ revision }) {
                 <th scope="col">Amount</th>
                 <th scope="col">Expense date</th>
                 <th scope="col">Status</th>
-                <th scope="col">Assigned manager</th>
                 <th scope="col">Submitted</th>
                 <th scope="col">Audit history</th>
               </tr>
@@ -80,7 +79,6 @@ export default function ExpenseOverview({ revision }) {
                   <td className="history-amount">{formatMoney(expense.amount, expense.currency)}</td>
                   <td>{DATE_ONLY_FORMAT.format(new Date(expense.expense_date))}</td>
                   <td><span className={`history-status status-${expense.status}`}>{expense.status}</span></td>
-                  <td>{expense.manager_name || (expense.assigned_manager_id ? 'Unnamed reviewer' : 'Unassigned')}</td>
                   <td>{formatDate(expense.created_at)}</td>
                   <td>
                     <button type="button" className="history-refresh"

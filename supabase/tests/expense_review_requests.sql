@@ -6,20 +6,19 @@ INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
   ('60000000-0000-0000-0000-000000000002', 'review-first-manager@example.test', '{"full_name":"First Reviewer"}'),
   ('60000000-0000-0000-0000-000000000003', 'review-second-manager@example.test', '{"full_name":"Second Reviewer"}'),
   ('60000000-0000-0000-0000-000000000004', 'review-owner@example.test', '{"full_name":"First Employee"}'),
-  ('60000000-0000-0000-0000-000000000005', 'review-other-owner@example.test', '{"full_name":"Second Employee"}');
+  ('60000000-0000-0000-0000-000000000005', 'review-other-owner@example.test', '{"full_name":"Second Employee"}'),
+  ('60000000-0000-0000-0000-000000000006', 'review-alt-admin@example.test', '{"full_name":"Second Admin"}');
 
-UPDATE public.profiles SET role = 'admin' WHERE id = '60000000-0000-0000-0000-000000000001';
+UPDATE public.profiles SET role = 'admin' WHERE id IN (
+  '60000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000006'
+);
 UPDATE public.profiles SET role = 'manager' WHERE id IN (
   '60000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000003'
 );
-UPDATE public.profiles SET manager_id = '60000000-0000-0000-0000-000000000002'
-WHERE id = '60000000-0000-0000-0000-000000000004';
-UPDATE public.profiles SET manager_id = '60000000-0000-0000-0000-000000000003'
-WHERE id = '60000000-0000-0000-0000-000000000005';
-
 DO $$
 DECLARE
   admin_id constant uuid := '60000000-0000-0000-0000-000000000001';
+  alt_admin_id constant uuid := '60000000-0000-0000-0000-000000000006';
   manager_id constant uuid := '60000000-0000-0000-0000-000000000002';
   other_manager_id constant uuid := '60000000-0000-0000-0000-000000000003';
   owner_id constant uuid := '60000000-0000-0000-0000-000000000004';
@@ -29,6 +28,8 @@ DECLARE
   pending_id constant uuid := '70000000-0000-0000-0000-000000000003';
   approved_id constant uuid := '70000000-0000-0000-0000-000000000004';
   admin_expense_id constant uuid := '70000000-0000-0000-0000-000000000005';
+  manager_expense_id constant uuid := '70000000-0000-0000-0000-000000000006';
+  manager_receipt_id uuid;
   result jsonb;
   entry jsonb;
 BEGIN
@@ -38,11 +39,18 @@ BEGIN
   ASSERT NOT has_function_privilege('authenticated', 'public.rems_decide_expense_review(uuid,uuid,text,text)', 'EXECUTE');
   ASSERT has_function_privilege('service_role', 'public.rems_decide_expense_review(uuid,uuid,text,text)', 'EXECUTE');
   ASSERT has_function_privilege('service_role', 'public.rems_expense_review_queue(uuid,integer,integer)', 'EXECUTE');
+  ASSERT NOT has_function_privilege('authenticated', 'public.rems_reviewable_expense(uuid,uuid)', 'EXECUTE');
+  ASSERT NOT has_function_privilege('authenticated', 'public.rems_reviewable_receipt(uuid,uuid)', 'EXECUTE');
+  ASSERT has_function_privilege('service_role', 'public.rems_reviewable_receipt(uuid,uuid)', 'EXECUTE');
 
   PERFORM public.rems_submit_expense(owner_id, rejected_id, 25.05, 'USD', 'Meals', current_date, 'Expense one', NULL);
   PERFORM public.rems_submit_expense(other_owner_id, other_rejected_id, 32.10, 'USD', 'Equipment', current_date, 'Expense two', NULL);
   PERFORM public.rems_submit_expense(owner_id, pending_id, 10.00, 'USD', 'Meals', current_date, 'Pending expense', NULL);
   PERFORM public.rems_submit_expense(owner_id, approved_id, 50.00, 'USD', 'Travel', current_date, 'Approved expense', NULL);
+  ASSERT (SELECT assigned_manager_id IS NULL FROM public.expenses WHERE id = rejected_id);
+  -- A record from before shared queues may still have a specific reviewer.
+  UPDATE public.expenses SET assigned_manager_id = manager_id WHERE id = rejected_id;
+  ASSERT public.rems_reviewable_expense(other_manager_id, rejected_id)->>'id' = rejected_id::text;
   PERFORM public.rems_review_expense(manager_id, rejected_id, 'rejected', 'Business purpose was missing.');
   PERFORM public.rems_review_expense(other_manager_id, other_rejected_id, 'rejected', 'Missing documentation.');
   PERFORM public.rems_review_expense(manager_id, approved_id, 'approved', NULL);
@@ -88,13 +96,14 @@ BEGIN
   ASSERT strpos(result::text, 'The documentation was on file.') = 0;
 
   result := public.rems_expense_review_queue(manager_id, 0, 25);
-  ASSERT result->>'total' = '1' AND result#>>'{review_requests,0,expense_id}' = rejected_id::text;
-  ASSERT result#>>'{review_requests,0,can_decide}' = 'true';
-  ASSERT result#>>'{review_requests,0,rejection_reason}' = 'Business purpose was missing.';
-  ASSERT result#>>'{review_requests,0,employee_name}' = 'First Employee';
-  ASSERT strpos(result::text, 'The documentation was on file.') = 0;
+  ASSERT result->>'total' = '2';
+  SELECT item INTO entry FROM jsonb_array_elements(result->'review_requests') AS item
+    WHERE item->>'expense_id' = rejected_id::text;
+  ASSERT entry->>'can_decide' = 'true';
+  ASSERT entry->>'rejection_reason' = 'Business purpose was missing.';
+  ASSERT entry->>'employee_name' = 'First Employee';
   result := public.rems_expense_review_queue(other_manager_id, 0, 25);
-  ASSERT result->>'total' = '1' AND result#>>'{review_requests,0,expense_id}' = other_rejected_id::text;
+  ASSERT result->>'total' = '2';
   result := public.rems_expense_review_queue(admin_id, 1, 1);
   ASSERT result->>'total' = '2' AND jsonb_array_length(result->'review_requests') = 1;
   BEGIN
@@ -108,11 +117,6 @@ BEGIN
     WHERE item->>'action' = 'expense_review_requested' AND item->>'actor_id' = owner_id::text);
   ASSERT strpos(result::text, 'This meal was part of the client visit.') = 0;
 
-  BEGIN
-    PERFORM public.rems_decide_expense_review(other_manager_id, rejected_id, 'approved', NULL);
-    RAISE EXCEPTION 'An unrelated manager decided the review';
-  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
-  END;
   BEGIN
     PERFORM public.rems_decide_expense_review(owner_id, rejected_id, 'approved', NULL);
     RAISE EXCEPTION 'An employee decided a review';
@@ -129,13 +133,13 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'PT422' THEN NULL;
   END;
 
-  result := public.rems_decide_expense_review(manager_id, rejected_id, 'approved', '  Business purpose confirmed.  ');
+  result := public.rems_decide_expense_review(other_manager_id, rejected_id, 'approved', '  Business purpose confirmed.  ');
   ASSERT result->>'expense_status' = 'approved' AND result->>'decision_reason' = 'Business purpose confirmed.';
   ASSERT (SELECT status FROM public.expenses WHERE id = rejected_id) = 'approved';
   ASSERT (SELECT count(*) FROM public.approvals WHERE expense_id = rejected_id) = 2;
   ASSERT EXISTS (SELECT 1 FROM public.approvals WHERE expense_id = rejected_id AND decision = 'rejected');
   ASSERT EXISTS (SELECT 1 FROM public.approvals WHERE expense_id = rejected_id AND decision = 'approved'
-    AND reviewer_id = manager_id);
+    AND reviewer_id = other_manager_id);
   BEGIN
     PERFORM public.rems_decide_expense_review(manager_id, rejected_id, 'approved', NULL);
     RAISE EXCEPTION 'A closed review could be decided twice';
@@ -143,9 +147,12 @@ BEGIN
     ASSERT SQLERRM = 'This review request has already been decided.';
   END;
   result := public.rems_expense_review_queue(manager_id, 0, 25);
-  ASSERT result->>'total' = '1' AND result#>>'{review_requests,0,can_decide}' = 'false';
-  ASSERT result#>>'{review_requests,0,decision}' = 'approved';
-  ASSERT result#>>'{review_requests,0,decided_by_name}' = 'First Reviewer';
+  ASSERT result->>'total' = '2';
+  SELECT item INTO entry FROM jsonb_array_elements(result->'review_requests') AS item
+    WHERE item->>'expense_id' = rejected_id::text;
+  ASSERT entry->>'can_decide' = 'false';
+  ASSERT entry->>'decision' = 'approved';
+  ASSERT entry->>'decided_by_name' = 'Second Reviewer';
   result := public.rems_employee_expense_history(owner_id);
   SELECT item INTO entry FROM jsonb_array_elements(result->'expenses') AS item WHERE item->>'id' = rejected_id::text;
   ASSERT entry->>'status' = 'approved' AND entry#>>'{review_request,decision}' = 'approved';
@@ -166,13 +173,43 @@ BEGIN
   ASSERT strpos(result::text, 'Documentation is still missing.') = 0;
   result := public.rems_admin_expense_audit_history(admin_id, rejected_id, 0, 25);
   ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(result->'events') AS item
-    WHERE item->>'action' = 'expense_review_approved' AND item->>'actor_id' = manager_id::text);
+    WHERE item->>'action' = 'expense_review_approved' AND item->>'actor_id' = other_manager_id::text);
   result := public.rems_admin_spending_report(admin_id, current_date, current_date);
   ASSERT result#>>'{totals,0,approved_amount}' = '75.05';
 
-  UPDATE public.profiles SET manager_id = other_manager_id WHERE id = admin_id;
+  PERFORM public.rems_submit_expense(manager_id, manager_expense_id, 20, 'USD', 'Meals', current_date, 'Manager expense',
+    '{"storage_path":"role-test/manager.pdf","original_name":"manager.pdf","content_type":"application/pdf","size_bytes":10}');
+  ASSERT (SELECT assigned_manager_id IS NULL FROM public.expenses WHERE id = manager_expense_id);
+  UPDATE public.expenses SET assigned_manager_id = other_manager_id WHERE id = manager_expense_id;
+  SELECT id INTO manager_receipt_id FROM public.receipts WHERE expense_id = manager_expense_id;
+  BEGIN
+    PERFORM public.rems_review_expense(other_manager_id, manager_expense_id, 'approved', NULL);
+    RAISE EXCEPTION 'A manager could approve a peer expense';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.rems_reviewable_receipt(other_manager_id, manager_receipt_id);
+    RAISE EXCEPTION 'A manager could read a peer receipt';
+  EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL;
+  END;
+  ASSERT public.rems_reviewable_receipt(alt_admin_id, manager_receipt_id)->>'storage_path' = 'role-test/manager.pdf';
+  -- The old API could leave a decision row behind before updating a pending expense.
+  INSERT INTO public.approvals (expense_id, reviewer_id, decision)
+  VALUES (manager_expense_id, other_manager_id, 'approved');
+  PERFORM public.rems_review_expense(admin_id, manager_expense_id, 'rejected', 'Please clarify.');
+  ASSERT EXISTS (SELECT 1 FROM public.approvals WHERE expense_id = manager_expense_id AND reviewer_id = other_manager_id);
+  PERFORM public.rems_request_expense_review(manager_id, manager_expense_id, 'Clarification for the reviewer.');
+  BEGIN
+    PERFORM public.rems_decide_expense_review(other_manager_id, manager_expense_id, 'approved', NULL);
+    RAISE EXCEPTION 'A manager could decide a peer review request';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+  END;
+  ASSERT public.rems_expense_review_queue(other_manager_id, 0, 25)->>'total' = '2';
+  ASSERT public.rems_expense_review_queue(alt_admin_id, 0, 25)->>'total' = '3';
+  ASSERT public.rems_decide_expense_review(alt_admin_id, manager_expense_id, 'approved', NULL)->>'expense_status' = 'approved';
+
   PERFORM public.rems_submit_expense(admin_id, admin_expense_id, 14, 'USD', 'Meals', current_date, 'Admin expense', NULL);
-  PERFORM public.rems_review_expense(other_manager_id, admin_expense_id, 'rejected', 'Please clarify.');
+  PERFORM public.rems_review_expense(alt_admin_id, admin_expense_id, 'rejected', 'Please clarify.');
   PERFORM public.rems_request_expense_review(admin_id, admin_expense_id, 'Clarification for the reviewer.');
   BEGIN
     PERFORM public.rems_decide_expense_review(admin_id, admin_expense_id, 'approved', NULL);
@@ -180,11 +217,21 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
   END;
   result := public.rems_expense_review_queue(admin_id, 0, 25);
-  SELECT item INTO entry FROM jsonb_array_elements(result->'review_requests') AS item
-  WHERE item->>'expense_id' = admin_expense_id::text;
-  ASSERT entry->>'can_decide' = 'false';
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(result->'review_requests') AS item
+    WHERE item->>'expense_id' = admin_expense_id::text);
 END;
 $$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '60000000-0000-0000-0000-000000000003', true);
+DO $$
+BEGIN
+  ASSERT EXISTS (SELECT 1 FROM public.expenses WHERE id = '70000000-0000-0000-0000-000000000001');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.expenses WHERE id = '70000000-0000-0000-0000-000000000006');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.receipts WHERE storage_path = 'role-test/manager.pdf');
+END;
+$$;
+RESET ROLE;
 
 ALTER TABLE public.audit_logs ADD CONSTRAINT test_review_audit_failure
 CHECK (action <> 'expense_review_requested' OR expense_id <> '70000000-0000-0000-0000-000000000003');

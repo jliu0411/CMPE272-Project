@@ -85,18 +85,11 @@ beforeEach(() => {
         : spendingReport);
     }
     if (pathname === '/admin/users') {
-      const filtered = searchParams.get('reviewers_only') ? users.filter(({ role }) => role === 'manager') : users;
-      return response({ users: filtered, total: filtered.length });
+      return response({ users, total: users.length });
     }
     if (pathname === '/admin/users/employee/role') {
       users = users.map((user) => user.id === 'employee' ? { ...user, role: payload.role } : user);
       return response({ id: 'employee', role: payload.role });
-    }
-    if (pathname === '/admin/users/employee/manager') {
-      users = users.map((user) => user.id === 'employee'
-        ? { ...user, manager_id: payload.manager_id, manager_name: reviewer.full_name }
-        : user);
-      return response({ pending_moved: 1 });
     }
     if (pathname === '/admin/policies' && options.method === 'POST') {
       const policy = { id: 'policy', ...payload };
@@ -245,18 +238,11 @@ test('confirms a role change and refreshes the user table', async () => {
   expect(within(row).getByText('Manager', { selector: 'span' })).toBeVisible();
 });
 
-test('assigns a manager and displays the transferred requests and updated manager', async () => {
-  const user = userEvent.setup();
+test('manages user roles without individual reviewer assignments', async () => {
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: 'Assign manager for Jamie Employee' }));
-  const dialog = screen.getByRole('dialog', { name: 'Assign manager for Jamie Employee' });
-  const candidate = await within(dialog).findByRole('option', { name: /Morgan Reviewer/ });
-  await user.selectOptions(within(dialog).getByLabelText('Assigned manager'), candidate);
-  await user.click(within(dialog).getByRole('button', { name: 'Confirm assignment' }));
-
-  expect(await screen.findByText(/1 pending request transferred/)).toBeVisible();
   const row = await screen.findByRole('row', { name: /Jamie Employee/ });
-  expect(within(row).getByRole('cell', { name: 'Morgan Reviewer' })).toBeVisible();
+  expect(within(row).getByRole('button', { name: 'Change role for Jamie Employee' })).toBeVisible();
+  expect(within(row).queryByRole('button', { name: /Assign manager/ })).not.toBeInTheDocument();
 });
 
 test('validates policy form amounts and saves a new policy and its deactivation', async () => {
