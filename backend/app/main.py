@@ -694,7 +694,7 @@ def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
             .data
         )
         if not profiles or not profiles[0].get("role"):
-            return "The employee’s current role is unavailable."
+            return "The employee’s current role is unavailable.", None
 
         role = profiles[0]["role"]
         category = expense["category"]
@@ -708,12 +708,12 @@ def summarize_current_policy(expense)-> tuple[str, ReviewFlag | None]:
             .data
         )
     except (APIError, HTTPError):
-        return "The current reimbursement policy could not be loaded."
+        return "The current reimbursement policy could not be loaded.", None
 
     if not policies:
-        return f"No active {category} policy is configured for the {role} role."
+        return f"No active {category} policy is configured for the {role} role.", None
     if len(policies) > 1:
-        return f"Multiple active {category} policies match the {role} role. Review the policy settings."
+        return f"Multiple active {category} policies match the {role} role. Review the policy settings.", None
 
     policy = policies[0]
     limit = Decimal(str(policy["max_amount"]))
