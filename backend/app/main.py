@@ -1,14 +1,10 @@
 from fastapi.responses import Response
 import logging
-import os
-import profile
 from typing import Literal
 import uuid
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import (
     Depends,
     FastAPI,
@@ -18,12 +14,12 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from supabase import create_client
 from postgrest.exceptions import APIError
 from httpx import RequestError
 from pydantic import BaseModel, Field
 
+from . import admin, review_requests
+from .dependencies import FRONTEND_URL, current_user, db
 from .ai import (
     CategorySuggestion,
     ReceiptExtraction,
@@ -47,29 +43,18 @@ from .review_flags import (
 # Configuration
 # --------------------------------------------------
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
-
-if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
-    raise RuntimeError("Missing Supabase environment variables")
-
-db = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
-
 app = FastAPI(title="REMS API", version="0.1.0")
 logger = logging.getLogger(__name__)
+app.include_router(admin.router)
+app.include_router(review_requests.router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_URL],
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Authorization", "Content-Type"],
 )
-
-bearer = HTTPBearer()
 
 CATEGORIES = {
     "Travel",
@@ -87,36 +72,6 @@ ALLOWED_TYPES = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
 }
-
-
-# --------------------------------------------------
-# Authentication
-# --------------------------------------------------
-
-def current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer),
-):
-    token = credentials.credentials
-
-    try:
-        response = db.auth.get_user(token)
-        user = response.user
-
-        if not user:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid authentication token",
-            )
-
-        return user
-
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired authentication token",
-        )
 
 
 # --------------------------------------------------
@@ -477,35 +432,6 @@ def create_expense(
 
 
 
-# --------------------------------------------------
-# Get employee expense history
-# --------------------------------------------------
-
-@app.get("/expenses")
-def get_expenses(user=Depends(current_user)):
-    try:
-        result = (
-            db.table("expenses")
-            .select(
-                "id, amount, currency, category, "
-                "expense_date, description, status, created_at"
-            )
-            .eq("employee_id", str(user.id))
-            .order("created_at", desc=True)
-            .limit(100)
-            .execute()
-        )
-
-        return {
-            "expenses": result.data or []
-        }
-
-    except Exception:
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to retrieve expense history",
-        )
-    
 # --------------------------------------------------
 # Submit expense approval
 # --------------------------------------------------

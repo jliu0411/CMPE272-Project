@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 
 export default function ApprovalSummary({ expenseId }) {
@@ -7,7 +8,6 @@ export default function ApprovalSummary({ expenseId }) {
   const [error, setError] = useState('');
   const [dismissingCode, setDismissingCode] = useState(null);
   const [dismissError, setDismissError] = useState('');
-  const api = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
   async function loadSummary() {
     setLoading(true);
@@ -18,7 +18,7 @@ export default function ApprovalSummary({ expenseId }) {
       const token = data.session?.access_token;
       if (!token) throw new Error('Please sign in again.');
 
-      const response = await fetch(`${api}/expenses/${expenseId}/approval-summary`, {
+      const response = await fetch(`${API_URL}/expenses/${expenseId}/approval-summary`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!response.ok) {
@@ -41,7 +41,7 @@ export default function ApprovalSummary({ expenseId }) {
       if (!token) throw new Error('Please sign in again.');
 
       const response = await fetch(
-        `${api}/expenses/${expenseId}/review-flags/${encodeURIComponent(code)}/dismiss`,
+        `${API_URL}/expenses/${expenseId}/review-flags/${encodeURIComponent(code)}/dismiss`,
         { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) {

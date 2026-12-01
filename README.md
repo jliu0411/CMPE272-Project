@@ -84,7 +84,7 @@ Create a `.env.local` file inside `frontend/`:
 ```dotenv
 VITE_SUPABASE_URL=YOUR_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
-VITE_API_URL=http://localhost:8000
+VITE_API_URL=http://localhost:8010
 ```
 
 Start the frontend:
@@ -124,16 +124,16 @@ FRONTEND_URL=http://localhost:5173
 Start the FastAPI server:
 
 ```powershell
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --port 8010
 ```
 
 The backend runs at:
 
-**http://localhost:8000**
+**http://localhost:8010**
 
 API documentation is available at:
 
-**http://localhost:8000/docs**
+**http://localhost:8010/docs**
 
 ### 4. Supabase Setup
 
@@ -146,11 +146,13 @@ The application requires a Supabase project containing the following tables:
 - `policies`
 - `audit_logs`
 
-The initial database schema is stored in:
-
-```text
-supabase/migrations/
-```
+Apply the SQL files in [supabase/migrations](supabase/migrations) through the Supabase SQL Editor.
+For a new project, start with `initial_schema.sql`, then apply
+`add_expense_duplicate_check.sql` and `add_expense_review_flag_dismissals.sql`.
+Apply the numbered migrations in ascending order, from `202611280001_admin_dashboard.sql`
+through `202611280006_expense_review_decisions.sql`. On an existing project, apply only the
+migrations that are still pending. Apply the numbered migrations before deploying a backend
+that serves Expense History and Review requests.
 
 The application also uses a private Supabase Storage bucket named `expense-receipts`.
 
@@ -165,7 +167,7 @@ Both servers must be running simultaneously.
 | Service | Command | Address |
 |---|---|---|
 | Frontend | `npm run dev` | http://localhost:5173 |
-| Backend | `python -m uvicorn app.main:app --reload --port 8000` | http://localhost:8000 |
+| Backend | `python -m uvicorn app.main:app --reload --port 8010` | http://localhost:8010 |
 
 Once both servers are running:
 
@@ -194,6 +196,8 @@ Once both servers are running:
 | Login fails | Verify the user exists in Supabase Auth |
 | Expense submission fails | Ensure FastAPI is running and the employee has an assigned manager |
 | Expense History is empty | Confirm expenses exist for the logged-in user |
+| Expense History returns 404 locally | Check that `VITE_API_URL` points to the REMS API on port 8010 and that `/docs` shows **REMS API**. Restart Vite after changing the URL. |
+| Review requests return 404 or fail to save | Verify the deployed backend includes the review routes and Supabase has the numbered migrations through `202611280006_expense_review_decisions.sql` |
 
 ## Security
 

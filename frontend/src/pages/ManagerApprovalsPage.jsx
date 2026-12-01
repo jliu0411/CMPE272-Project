@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 import ExpenseReviewQueue from '../components/ExpenseReviewQueue';
 import ApprovalSummary from '../components/ApprovalSummary';
@@ -21,8 +22,7 @@ function ReceiptViewer({ receipt }) {
         const token = data.session?.access_token;
         if (!token) throw new Error('Please sign in again.');
 
-        const api = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-        const response = await fetch(`${api}/receipts/${receipt.id}/view`, {
+        const response = await fetch(`${API_URL}/receipts/${receipt.id}/view`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         });
@@ -105,11 +105,10 @@ function DecisionControls({ expenseId, onSaved }) {
       const token = data.session?.access_token;
       if (!token) throw new Error('Please sign in again.');
 
-      const api = import.meta.env.VITE_API_URL || 'http://localhost:8000';
       const params = new URLSearchParams({ expense_id: expenseId, decision });
       if (note) params.set('reason', note);
 
-      const response = await fetch(`${api}/approve?${params}`, {
+      const response = await fetch(`${API_URL}/approve?${params}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });

@@ -1,8 +1,8 @@
 
 import { supabase } from './supabase';
 
-const API_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:8000';
+export const API_URL =
+  import.meta.env.VITE_API_URL || 'http://localhost:8010';
 
 export async function submitExpense(expense) {
   if (!supabase) {
