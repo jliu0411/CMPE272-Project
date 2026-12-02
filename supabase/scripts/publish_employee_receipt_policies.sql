@@ -3,7 +3,7 @@ BEGIN;
 DO $$
 DECLARE
   -- Replace NULL with the approved date, for example DATE '2026-12-02'.
-  publication_date date := DATE '2026-12-02';
+  publication_date date := NULL;
   policy record;
   document public.policy_documents%ROWTYPE;
 BEGIN
