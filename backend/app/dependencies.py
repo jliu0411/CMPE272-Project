@@ -18,6 +18,12 @@ if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
     raise RuntimeError("Missing Supabase environment variables")
 
 db = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+publishable_key = os.getenv("SUPABASE_PUBLISHABLE_KEY")
+auth_client = (
+    create_client(SUPABASE_URL, publishable_key)
+    if publishable_key
+    else db
+)
 logger = logging.getLogger(__name__)
 bearer = HTTPBearer()
 
@@ -28,8 +34,14 @@ def get_db():
 
 def current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     try:
-        user = db.auth.get_user(credentials.credentials).user
+        user = auth_client.auth.get_user(credentials.credentials).user
     except Exception as exc:
+        logger.warning(
+            "Supabase get_user failed: type=%s status=%s code=%s",
+            type(exc).__name__,
+            getattr(exc, "status", None),
+            getattr(exc, "code", None),
+        )
         raise HTTPException(401, "Invalid or expired authentication token") from exc
 
     if not user:

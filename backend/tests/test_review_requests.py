@@ -22,10 +22,12 @@ AUTH = {"Authorization": "Bearer test-token"}
 class ReviewRequestEndpoints(unittest.TestCase):
     def setUp(self):
         self.db = Mock()
-        self.db.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=ACTOR))
+        auth_client = Mock()
+        auth_client.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=ACTOR))
         self.rpc = self.db.rpc.return_value.execute
         self.rpc.return_value = SimpleNamespace(data={})
         self.enterContext(patch.object(dependencies, "db", self.db))
+        self.enterContext(patch.object(dependencies, "auth_client", auth_client))
         self.client = self.enterContext(TestClient(main.app))
 
     def test_review_endpoints_require_authentication(self):
