@@ -212,3 +212,13 @@ export function suggestExpenseCategory({
     }
   );
 }
+
+export function recordCategoryFeedback(suggestionId, response) {
+  return authenticatedRequest(
+    `/ai/category-suggestions/${encodeURIComponent(suggestionId)}/feedback`,
+    {
+      method: 'POST',
+      body: { response },
+    }
+  );
+}

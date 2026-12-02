@@ -164,3 +164,11 @@ def expense_audit_history(expense_id: UUID, admin: Admin, offset: Offset = 0, li
         "expense_audit_history", "Unable to load expense audit history.",
         p_expense_id=str(expense_id), p_offset=offset, p_limit=limit,
     )
+
+
+@router.get("/category-feedback-metrics")
+def category_feedback_metrics(admin: Admin):
+    return admin.run(
+        "category_feedback_metrics",
+        "Unable to load category feedback metrics.",
+    )

@@ -1,5 +1,6 @@
 from fastapi.responses import Response
 import logging
+import os
 from typing import Literal
 import uuid
 from datetime import date
@@ -183,10 +184,36 @@ def get_category_suggestion(
     request: CategorySuggestionRequest,
     user=Depends(current_user),
 ):
-    return suggest_category(
+    if os.getenv("REMS_AI_ENABLED", "true").strip().lower() not in {"true", "1", "yes", "on"}:
+        return CategorySuggestion(
+            abstained=True,
+            reason="AI suggestions are disabled. Choose a category manually.",
+        )
+
+    suggestion = suggest_category(
         description=request.description,
         merchant=request.merchant,
     )
+    if suggestion.abstained or suggestion.category is None:
+        return suggestion
+
+    try:
+        result = db.table("audit_logs").insert({
+            "actor_id": str(user.id),
+            "action": "ai_category_suggested",
+            "details": {"category": suggestion.category},
+        }).execute()
+    except (APIError, RequestError):
+        result = None
+
+    if not result or not result.data or not result.data[0].get("id"):
+        return CategorySuggestion(
+            abstained=True,
+            reason="Category suggestions are unavailable. Choose a category manually.",
+        )
+
+    suggestion.suggestion_id = str(result.data[0]["id"])
+    return suggestion
 
 # --------------------------------------------------
 # Submit expense
@@ -662,3 +689,25 @@ def get_receipt_match_flag(expense, extractions) -> ReviewFlag | None:
         if receipt_match_key(read_receipt_extraction(candidate)) in current_keys:
             return possible_receipt_match_flag()
     return None
+
+
+class CategoryFeedbackRequest(BaseModel):
+    response: Literal["accepted", "dismissed"]
+
+
+@app.post("/ai/category-suggestions/{suggestion_id}/feedback")
+def record_category_feedback(
+    suggestion_id: uuid.UUID,
+    feedback: CategoryFeedbackRequest,
+    user=Depends(current_user),
+):
+    return execute_rpc(
+        db,
+        "rems_category_feedback",
+        {
+            "p_actor_id": str(user.id),
+            "p_suggestion_id": str(suggestion_id),
+            "p_response": feedback.response,
+        },
+        "Unable to record suggestion feedback.",
+    )
