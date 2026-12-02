@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -11,6 +12,20 @@ from pydantic import BaseModel, StringConstraints
 from .dependencies import SUPABASE_URL, bearer, current_user
 
 router = APIRouter(prefix="/policy-assistant", tags=["Policy assistant"])
+
+MEAL_RECEIPT_QUESTIONS = {
+    "are receipts required for meals",
+    "do i need a receipt for meals",
+    "do i need a receipt for a meal",
+    "is a receipt required for meals",
+}
+
+MEAL_RECEIPT_RULE = re.compile(
+    r"(?:itemized )?(?:a receipt is|receipts are) "
+    r"(?:required|not required|optional) for "
+    r"(?:meal reimbursements?|meals)\.?",
+    re.IGNORECASE,
+)
 
 
 class PolicySearchRequest(BaseModel):
@@ -34,12 +49,15 @@ class PolicySearchResponse(BaseModel):
     abstained: bool
 
 
-@router.post("/search", response_model=PolicySearchResponse)
-def search_policy(
-    request: PolicySearchRequest,
-    credentials: HTTPAuthorizationCredentials = Depends(bearer),
-    _user=Depends(current_user),
-):
+class PolicyAnswerResponse(BaseModel):
+    answer: str | None
+    citations: list[PolicyPassage]
+    abstained: bool
+
+
+def retrieve_policy_passages(
+    request: PolicySearchRequest, token: str
+) -> list[dict]:
     publishable_key = os.getenv("SUPABASE_PUBLISHABLE_KEY")
     if not publishable_key:
         raise HTTPException(503, "Policy search is unavailable")
@@ -53,7 +71,7 @@ def search_policy(
             f"{SUPABASE_URL.rstrip('/')}/rest/v1/rpc/rems_search_policy_passages",
             headers={
                 "apikey": publishable_key,
-                "Authorization": f"Bearer {credentials.credentials}",
+                "Authorization": f"Bearer {token}",
             },
             json=params,
             timeout=5.0,
@@ -62,5 +80,39 @@ def search_policy(
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Unable to search policy passages") from exc
 
-    passages = response.json()
+    return response.json()
+
+
+@router.post("/search", response_model=PolicySearchResponse)
+def search_policy(
+    request: PolicySearchRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    _user=Depends(current_user),
+):
+    passages = retrieve_policy_passages(request, credentials.credentials)
     return {"passages": passages, "abstained": not passages}
+
+
+@router.post("/ask", response_model=PolicyAnswerResponse)
+def ask_policy(
+    request: PolicySearchRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    _user=Depends(current_user),
+):
+    question = " ".join(request.question.lower().rstrip("?.").split())
+
+    if question in MEAL_RECEIPT_QUESTIONS:
+        search_request = request.model_copy(update={"question": "meal receipts"})
+        passages = retrieve_policy_passages(search_request, credentials.credentials)
+
+        if len(passages) == 1:
+            passage = passages[0]
+            excerpt = passage["excerpt"]
+            if MEAL_RECEIPT_RULE.fullmatch(" ".join(excerpt.split())):
+                return {
+                    "answer": excerpt,
+                    "citations": [passage],
+                    "abstained": False,
+                }
+
+    return {"answer": None, "citations": [], "abstained": True}
