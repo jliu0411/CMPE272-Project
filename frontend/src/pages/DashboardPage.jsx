@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
+import PolicyAssistant from '../components/PolicyAssistant';
 
 export default function DashboardPage() {
   const { user, profile } = useAuth();
@@ -61,6 +62,7 @@ export default function DashboardPage() {
         </Link>
       </div>
 
+      {profile?.role === 'employee' && <PolicyAssistant />}
       <div className="dashboard-notice">
         <h3>Account Information</h3>
 
