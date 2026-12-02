@@ -5,9 +5,10 @@ import UserManagement from '../components/admin/UserManagement';
 import PolicyManagement from '../components/admin/PolicyManagement';
 import ExpenseOverview from '../components/admin/ExpenseOverview';
 import SpendingReport from '../components/admin/SpendingReport';
+import CategoryFeedbackMetrics from '../components/admin/CategoryFeedbackMetrics';
 import './AdminDashboard.css';
 
-const SECTIONS = { users: 'Users', policies: 'Policies', expenses: 'Expenses', reports: 'Reports' };
+const SECTIONS = { users: 'Users', policies: 'Policies', expenses: 'Expenses', reports: 'Reports', feedback: 'AI feedback' };
 
 export default function AdminDashboard() {
   const { user } = useAuth();
@@ -49,6 +50,7 @@ export default function AdminDashboard() {
       {section === 'policies' && <PolicyManagement revision={revision} onSaved={onSaved} />}
       {section === 'expenses' && <ExpenseOverview revision={revision} />}
       {section === 'reports' && <SpendingReport revision={revision} />}
+      {section === 'feedback' && <CategoryFeedbackMetrics revision={revision} />}
     </div>
   );
 }

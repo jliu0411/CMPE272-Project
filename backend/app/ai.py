@@ -64,6 +64,7 @@ class ReceiptExtraction(BaseModel):
 
 
 class CategorySuggestion(BaseModel):
+    suggestion_id: str | None = None
     category: str | None = None
     confidence: float = Field(default=0, ge=0, le=1)
     candidates: list[str] = Field(default_factory=list)

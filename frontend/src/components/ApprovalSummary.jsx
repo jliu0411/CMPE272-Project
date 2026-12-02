@@ -3,6 +3,13 @@ import { ChevronDown, ClipboardList } from 'lucide-react';
 import { API_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 
+const FLAG_LABELS = {
+  policy_conflict: 'Policy rule violation',
+  unusual_amount: 'Historical spending observation',
+  possible_duplicate: 'Possible duplicate expense',
+  possible_receipt_match: 'Possible match from extracted receipt details',
+};
+
 export default function ApprovalSummary({ expenseId }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -120,6 +127,7 @@ export default function ApprovalSummary({ expenseId }) {
           <ul>
             {summary.review_flags.map((flag) => (
               <li key={flag.code}>
+                <p><strong>{FLAG_LABELS[flag.code] ?? 'Review observation'}</strong></p>
                 <p><strong>{flag.explanation}</strong></p>
                 <ul>
                   {flag.evidence.map((item) => <li key={item}>{item}</li>)}

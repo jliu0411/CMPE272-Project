@@ -402,3 +402,53 @@ test('opens the selected expense audit history and shows reassignment details', 
   await user.click(history.getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog', { name: 'Expense audit history' })).not.toBeInTheDocument();
 });
+
+describe('AI feedback tab', () => {
+  async function openFeedback(metrics, status = 200) {
+    const existingHandler = fetchApi.getMockImplementation();
+    fetchApi.mockImplementation((url, options) => {
+      if (new URL(url).pathname === '/admin/category-feedback-metrics') {
+        return response(metrics, status);
+      }
+      return existingHandler(url, options);
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'AI feedback' }));
+  }
+
+  test('shows zero counts and explains that nobody has responded', async () => {
+    await openFeedback({ issued: 0, accepted: 0, dismissed: 0 });
+
+    const panel = within(await screen.findByRole('region', {
+      name: 'AI category suggestion feedback',
+    }));
+    expect(panel.getByText('No employee feedback yet.')).toBeVisible();
+    expect(panel.getAllByText('0')).toHaveLength(3);
+  });
+
+  test('shows each count and calculates acceptance among responses', async () => {
+    await openFeedback({ issued: 8, accepted: 3, dismissed: 1 });
+
+    const panel = within(await screen.findByRole('region', {
+      name: 'AI category suggestion feedback',
+    }));
+    for (const [label, count] of [
+      ['Suggestions issued', '8'],
+      ['Accepted', '3'],
+      ['Dismissed', '1'],
+    ]) {
+      expect(panel.getByText(label).nextElementSibling).toHaveTextContent(count);
+    }
+    expect(panel.getByText('75% of employee responses accepted the suggestion.')).toBeVisible();
+  });
+
+  test('shows an unavailable message when the metrics request fails', async () => {
+    await openFeedback({ detail: 'Metrics unavailable' }, 503);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/feedback is unavailable/i);
+    expect(screen.queryByText('No employee feedback yet.')).toBeNull();
+    expect(screen.queryByText('Suggestions issued')).toBeNull();
+  });
+});

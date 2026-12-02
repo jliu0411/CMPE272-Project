@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Upload, Send, CheckCircle } from 'lucide-react';
 import {
   extractReceipt,
+  recordCategoryFeedback,
   submitExpense,
   suggestExpenseCategory,
 } from '../services/api';
@@ -28,6 +29,26 @@ export default function ExpenseForm() {
     String(now.getMonth() + 1).padStart(2, '0'),
     String(now.getDate()).padStart(2, '0'),
   ].join('-');
+
+  async function handleCategoryFeedback(response) {
+    const suggestion = categorySuggestion;
+    if (!suggestion) return;
+
+    if (response === 'accepted') {
+      setCategory(suggestion.category);
+    }
+    setCategorySuggestion(null);
+
+    try {
+      if (!suggestion.suggestion_id) {
+        throw new Error('Missing suggestion ID');
+      }
+      await recordCategoryFeedback(suggestion.suggestion_id, response);
+    } catch {
+      setError('Could not confirm that your feedback was saved. You can still submit this expense.');
+    }
+  }
+
 
   function handleFileChange(event) {
     const file = event.target.files?.[0];
@@ -279,7 +300,7 @@ export default function ExpenseForm() {
             ) : (
               <>
                 <p>
-                  Suggested category:{' '}
+                  AI suggested category:{' '}
                   <strong>
                     {categorySuggestion.category}
                   </strong>
@@ -292,13 +313,16 @@ export default function ExpenseForm() {
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() =>
-                    setCategory(
-                      categorySuggestion.category
-                    )
-                  }
+                  onClick={() => handleCategoryFeedback('accepted')}
                 >
                   Use suggestion
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => handleCategoryFeedback('dismissed')}
+                >
+                  Dismiss suggestion
                 </button>
               </>
             )}

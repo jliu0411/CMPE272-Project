@@ -5,12 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 import ExpenseForm from './ExpenseForm';
 import {
   extractReceipt,
+  recordCategoryFeedback,
   submitExpense,
   suggestExpenseCategory,
 } from '../services/api';
 
 vi.mock('../services/api', () => ({
   extractReceipt: vi.fn(),
+  recordCategoryFeedback: vi.fn(),
   submitExpense: vi.fn(),
   suggestExpenseCategory: vi.fn(),
 }));
@@ -161,8 +163,11 @@ it('shows and applies receipt suggestions', async () => {
 
 it('shows and applies a category suggestion', async () => {
   const user = userEvent.setup();
+  const suggestionId = '00000000-0000-4000-8000-000000000032';
+  recordCategoryFeedback.mockClear();
 
   suggestExpenseCategory.mockResolvedValue({
+    suggestion_id: suggestionId,
     category: 'Meals',
     confidence: 0.9,
     candidates: ['Meals'],
@@ -196,4 +201,69 @@ it('shows and applies a category suggestion', async () => {
   expect(
     screen.getByLabelText(/category/i)
   ).toHaveValue('Meals');
+  expect(recordCategoryFeedback).toHaveBeenCalledTimes(1);
+  expect(recordCategoryFeedback).toHaveBeenCalledWith(suggestionId, 'accepted');
+});
+it.each([
+  ['disabled', 'AI suggestions are disabled. Choose a category manually.'],
+  ['unavailable', 'Category suggestion service unavailable.'],
+])('allows manual submission when suggestions are %s', async (state, message) => {
+  const user = userEvent.setup();
+  if (state === 'disabled') {
+    suggestExpenseCategory.mockResolvedValueOnce({
+      category: null,
+      abstained: true,
+      reason: message,
+    });
+  } else {
+    suggestExpenseCategory.mockRejectedValueOnce(new Error(message));
+  }
+  submitExpense.mockClear();
+  submitExpense.mockResolvedValueOnce({ status: 'pending' });
+
+  render(<ExpenseForm />);
+  await user.type(screen.getByLabelText(/description/i), 'Client lunch');
+  await user.click(screen.getByRole('button', { name: /suggest category/i }));
+
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /use suggestion/i })).toBeNull();
+
+  await user.selectOptions(screen.getByLabelText(/category/i), 'Meals');
+  await user.type(screen.getByLabelText(/amount/i), '18.75');
+  await user.type(screen.getByLabelText(/expense date/i), '2025-01-01');
+  await user.click(screen.getByRole('button', { name: /submit expense/i }));
+
+  expect(await screen.findByText(/submitted successfully/i)).toBeInTheDocument();
+  expect(submitExpense).toHaveBeenCalledTimes(1);
+  expect(submitExpense).toHaveBeenCalledWith(
+    expect.objectContaining({ category: 'Meals', amount: '18.75' })
+  );
+});
+
+it('preserves the employee’s selected category when an AI suggestion is dismissed', async () => {
+  const user = userEvent.setup();
+  const suggestionId = '00000000-0000-4000-8000-000000000033';
+  recordCategoryFeedback.mockClear();
+  suggestExpenseCategory.mockResolvedValueOnce({
+    suggestion_id: suggestionId,
+    category: 'Meals',
+    confidence: 0.9,
+    candidates: ['Meals'],
+    abstained: false,
+    reason: null,
+  });
+
+  render(<ExpenseForm />);
+  const category = screen.getByLabelText(/category/i);
+  await user.selectOptions(category, 'Transportation');
+  await user.type(screen.getByLabelText(/description/i), 'Travel to a client lunch');
+  await user.click(screen.getByRole('button', { name: /suggest category/i }));
+
+  expect(await screen.findByText(/AI suggested category/i)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /dismiss suggestion/i }));
+
+  expect(category).toHaveValue('Transportation');
+  expect(recordCategoryFeedback).toHaveBeenCalledTimes(1);
+  expect(recordCategoryFeedback).toHaveBeenCalledWith(suggestionId, 'dismissed');
+  expect(screen.queryByRole('button', { name: /use suggestion/i })).toBeNull();
 });

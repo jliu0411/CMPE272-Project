@@ -20,6 +20,7 @@ AUTH = {"Authorization": "Bearer test-token"}
 NEW_POLICY = {"role": "employee", "category": "Meals", "max_amount": "100.05"}
 ADMIN_ROUTES = [
     ("GET", "/admin/dashboard", None),
+    ("GET", "/admin/category-feedback-metrics", None),
     ("GET", "/admin/spending-report", None),
     ("GET", "/admin/users", None),
     ("PATCH", f"/admin/users/{TARGET}/role", {"role": "manager"}),
@@ -48,6 +49,20 @@ class AdminEndpointTests(unittest.TestCase):
 
     def fail_rpc(self, code, message):
         self.rpc.side_effect = APIError({"code": code, "message": message})
+
+    def test_category_feedback_metrics_returns_counts_for_signed_in_admin(self):
+        counts = {"issued": 5, "accepted": 2, "dismissed": 1}
+        self.rpc.return_value = SimpleNamespace(data=counts)
+
+        response = self.client.get("/admin/category-feedback-metrics", headers=AUTH)
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), counts)
+        self.db.rpc.assert_called_once_with(
+            "rems_admin_category_feedback_metrics",
+            {"p_actor_id": ACTOR},
+        )
+
 
     def test_every_route_requires_a_token(self):
         for method, path, body in ADMIN_ROUTES:
