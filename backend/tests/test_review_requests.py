@@ -26,6 +26,7 @@ class ReviewRequestEndpoints(unittest.TestCase):
         auth_client.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=ACTOR))
         self.rpc = self.db.rpc.return_value.execute
         self.rpc.return_value = SimpleNamespace(data={})
+        self.enterContext(patch.object(dependencies, "db", self.db))
         self.enterContext(patch.object(dependencies, "auth_client", auth_client))
         self.client = self.enterContext(TestClient(main.app))
 

@@ -41,6 +41,7 @@ class AdminEndpointTests(unittest.TestCase):
         self.set_role("admin")
         self.rpc = self.db.rpc.return_value.execute
         self.rpc.return_value = SimpleNamespace(data={"total": 0})
+        self.enterContext(patch.object(dependencies, "db", self.db))
         self.enterContext(patch.object(dependencies, "auth_client", self.auth_client))
         self.client = self.enterContext(TestClient(main.app))
 
