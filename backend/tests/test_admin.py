@@ -35,12 +35,13 @@ ADMIN_ROUTES = [
 class AdminEndpointTests(unittest.TestCase):
     def setUp(self):
         self.db = Mock()
-        self.db.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=ACTOR))
+        self.auth_client = Mock()
+        self.auth_client.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=ACTOR))
         self.profile_query = self.db.table.return_value.select.return_value.eq.return_value.limit.return_value
         self.set_role("admin")
         self.rpc = self.db.rpc.return_value.execute
         self.rpc.return_value = SimpleNamespace(data={"total": 0})
-        self.enterContext(patch.object(dependencies, "db", self.db))
+        self.enterContext(patch.object(dependencies, "auth_client", self.auth_client))
         self.client = self.enterContext(TestClient(main.app))
 
     def set_role(self, role):
@@ -56,7 +57,7 @@ class AdminEndpointTests(unittest.TestCase):
         self.db.rpc.assert_not_called()
 
     def test_invalid_token_is_rejected(self):
-        self.db.auth.get_user.side_effect = ValueError("token rejected")
+        self.auth_client.auth.get_user.side_effect = ValueError("token rejected")
         self.assertEqual(self.client.get("/admin/dashboard", headers=AUTH).status_code, 401)
 
     def test_employee_and_manager_are_denied_from_all_routes(self):
@@ -76,7 +77,7 @@ class AdminEndpointTests(unittest.TestCase):
                 response = self.client.request(method, path, json=body, headers=AUTH)
                 self.assertEqual(response.status_code, 201 if method == "POST" else 200, response.text)
                 self.assertEqual(self.db.rpc.call_args.args[1]["p_actor_id"], ACTOR)
-        self.db.auth.get_user.assert_called_with("test-token")
+        self.auth_client.auth.get_user.assert_called_with("test-token")
         self.db.table.return_value.select.return_value.eq.assert_called_with("id", ACTOR)
 
     def test_changes_another_users_role_and_manager_through_rpc(self):
