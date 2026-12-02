@@ -13,11 +13,14 @@ from .dependencies import SUPABASE_URL, bearer, current_user
 
 router = APIRouter(prefix="/policy-assistant", tags=["Policy assistant"])
 
-MEAL_RECEIPT_QUESTIONS = {
-    "are receipts required for meals",
-    "do i need a receipt for meals",
-    "do i need a receipt for a meal",
-    "is a receipt required for meals",
+RECEIPT_QUESTIONS = {
+    "are receipts required for meals": "meal receipts",
+    "do i need a receipt for meals": "meal receipts",
+    "do i need a receipt for a meal": "meal receipts",
+    "is a receipt required for meals": "meal receipts",
+    "are receipts required for travel": "travel receipts",
+    "do i need a receipt for travel": "travel receipts",
+    "is a receipt required for travel": "travel receipts",
 }
 
 MEAL_RECEIPT_RULE = re.compile(
@@ -27,6 +30,17 @@ MEAL_RECEIPT_RULE = re.compile(
     re.IGNORECASE,
 )
 
+TRAVEL_RECEIPT_RULE = re.compile(
+    r"(?:itemized )?(?:a receipt is|receipts are) "
+    r"(?:required|not required|optional) for "
+    r"(?:travel reimbursements?|travel)\.?",
+    re.IGNORECASE,
+)
+
+RECEIPT_RULES = {
+    "meal receipts": MEAL_RECEIPT_RULE,
+    "travel receipts": TRAVEL_RECEIPT_RULE,
+}
 
 class PolicySearchRequest(BaseModel):
     question: Annotated[
@@ -100,15 +114,16 @@ def ask_policy(
     _user=Depends(current_user),
 ):
     question = " ".join(request.question.lower().rstrip("?.").split())
+    search_term = RECEIPT_QUESTIONS.get(question)
 
-    if question in MEAL_RECEIPT_QUESTIONS:
-        search_request = request.model_copy(update={"question": "meal receipts"})
+    if search_term:
+        search_request = request.model_copy(update={"question": search_term})
         passages = retrieve_policy_passages(search_request, credentials.credentials)
 
         if len(passages) == 1:
             passage = passages[0]
             excerpt = passage["excerpt"]
-            if MEAL_RECEIPT_RULE.fullmatch(" ".join(excerpt.split())):
+            if RECEIPT_RULES[search_term].fullmatch(" ".join(excerpt.split())):
                 return {
                     "answer": excerpt,
                     "citations": [passage],
