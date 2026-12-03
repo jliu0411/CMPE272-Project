@@ -4,6 +4,8 @@ DO $$
 DECLARE
   -- Replace NULL with the approved date, for example DATE '2026-12-02'.
   publication_date date := NULL;
+  -- Use 'additional-receipt-categories' after approving the three additional excerpts.
+  publication_batch text := 'meals-travel';
   policy record;
   document public.policy_documents%ROWTYPE;
 BEGIN
@@ -11,9 +13,16 @@ BEGIN
     RAISE EXCEPTION 'Set publication_date to the approved effective date';
   END IF;
 
+  IF publication_batch IS NULL
+    OR publication_batch NOT IN ('meals-travel', 'additional-receipt-categories')
+  THEN
+    RAISE EXCEPTION 'Unknown receipt policy publication batch: %', publication_batch;
+  END IF;
+
   FOR policy IN
     SELECT * FROM (VALUES
       (
+        'meals-travel',
         'meals',
         'rems-employee-meal-receipts',
         'REMS Employee Meal Receipt Policy',
@@ -22,14 +31,43 @@ BEGIN
         'Receipts are required for meal reimbursements.'
       ),
       (
+        'meals-travel',
         'travel',
         'rems-employee-travel-receipts',
         'REMS Employee Travel Receipt Policy',
         'REMS Admin Dashboard · Employee · Travel',
         'Travel receipts',
         'Receipts are required for travel reimbursements.'
+      ),
+      (
+        'additional-receipt-categories',
+        'equipment',
+        'rems-employee-equipment-receipts',
+        'REMS Employee Equipment Receipt Policy',
+        'REMS Admin Dashboard · Employee · Equipment',
+        'Equipment receipts',
+        'Receipts are required for equipment reimbursements.'
+      ),
+      (
+        'additional-receipt-categories',
+        'office supplies',
+        'rems-employee-office-supplies-receipts',
+        'REMS Employee Office Supplies Receipt Policy',
+        'REMS Admin Dashboard · Employee · Office Supplies',
+        'Office supplies receipts',
+        'Receipts are required for office supplies reimbursements.'
+      ),
+      (
+        'additional-receipt-categories',
+        'transportation',
+        'rems-employee-transportation-receipts',
+        'REMS Employee Transportation Receipt Policy',
+        'REMS Admin Dashboard · Employee · Transportation',
+        'Transportation receipts',
+        'Receipts are required for transportation reimbursements.'
       )
-    ) AS approved(category, policy_key, title, source_reference, heading, excerpt)
+    ) AS approved(batch, category, policy_key, title, source_reference, heading, excerpt)
+    WHERE approved.batch = publication_batch
   LOOP
     IF NOT EXISTS (
       SELECT 1
