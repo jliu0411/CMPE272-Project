@@ -41,12 +41,14 @@ REMS gives employees one place to submit business expenses, attach receipts, and
 | Render | Deployed FastAPI service. [API health endpoint](https://rems-api-xa86.onrender.com/health) |
 | Terraform | Configures Netlify and Render. Both validation jobs passed. The apply job was skipped in the linked run. |
 
-## 4. Test Account Information 
 
-| User Level | Email |  Password  |
-| Employee | test@test.com |  testtest  |
-| Manager | manage@manage.com |  manage  |
-| Admin | admin@admin.com |  admin123  |
+## 4. Test Account Information
+
+| User Level | Email | Password |
+|------------|-------|----------|
+| Employee | test@test.com | testtest |
+| Manager | manage@manage.com | manage |
+| Admin | admin@admin.com | admin123 |
 
 
 ## 5. Project Structure
