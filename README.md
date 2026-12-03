@@ -6,6 +6,9 @@
 
 REMS gives employees one place to submit business expenses, attach receipts, and track reimbursement decisions. Managers review employee expenses, and administrators review manager submissions and oversee company spending. The project illustrates how an enterprise application can enforce reimbursement policies, protect financial records, and audit decisions across several user roles.
 
+<img width="916" height="646" alt="image" src="https://github.com/user-attachments/assets/e2aa47a2-c533-4b0d-94ae-65970fe4d631" />
+
+
 ## 2. Features
 
 **Employee**
@@ -23,8 +26,6 @@ REMS gives employees one place to submit business expenses, attach receipts, and
 - Manage user roles and configure active reimbursement limits and receipt requirements by role and category.
 - View company expense statistics and search, filter, and sort expense records. Inspect spending reports and audit history.
 - Review manager submissions and reconsideration requests. Administrators can also review other users’ expenses.
-
-Review access is based on roles. Users cannot decide their own expenses. A legacy admin API still supports individual reviewer assignments for older records.
 
 ## 3. Technology Stack
 
