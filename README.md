@@ -41,7 +41,15 @@ REMS gives employees one place to submit business expenses, attach receipts, and
 | Render | Deployed FastAPI service. [API health endpoint](https://rems-api-xa86.onrender.com/health) |
 | Terraform | Configures Netlify and Render. Both validation jobs passed. The apply job was skipped in the linked run. |
 
-## 4. Project Structure
+## 4. Test Account Information 
+
+| User Level | Email |  Password  |
+| Employee | test@test.com |  testtest  |
+| Manager | manage@manage.com |  manage  |
+| Admin | admin@admin.com |  admin123  |
+
+
+## 5. Project Structure
 
 ```text
 CMPE272-Project/
@@ -54,7 +62,7 @@ CMPE272-Project/
 └── README.md
 ```
 
-## 5. How to Run Locally
+## 6. How to Run Locally
 
 Use Git, Node.js 24 with npm, Python 3.12 (the CI version), and a Supabase project for development.
 
@@ -118,7 +126,7 @@ npm.cmd --prefix frontend run dev -- --strictPort
 
 Open the [local application](http://localhost:5173) or the [FastAPI documentation](http://localhost:8010/docs). To try the full workflow, submit an expense as an employee, review it as a manager, and check company spending as an administrator.
 
-## 6. Testing and Results
+## 7. Testing and Results
 
 Run from the repository root after installing dependencies. The local results below were verified on Windows with Python 3.14 and Node.js 24.
 
@@ -141,14 +149,14 @@ npm.cmd --prefix frontend run lint
 
 The [backend tests](backend/tests), [frontend review workflow tests](frontend/src/pages/ExpenseReviewWorkflow.test.jsx), and [SQL integration scripts](supabase/tests) provide representative test cases. Run the SQL scripts as the database owner on a fresh test Supabase project with the migrations applied. Each script rolls back its fixtures.
 
-## 7. Additional Features
+## 8. Additional Features
 
 - **Policy validation and duplicate detection.** Expense submission checks active limits and receipt requirements and flags repeated date, amount, and currency combinations for the same user.
 - **Receipt assistance.** The backend reads PDF text and uses local OCR for scans and photos, with an eight-page PDF limit. It suggests receipt fields and compares detected totals and currencies in the approval summary. Reviewers make the final decisions.
 - **Audit and reporting.** Administrators can inspect expense events and view spending grouped by category, month, and currency.
 - **Private receipts.** Supabase stores receipts in a private bucket. FastAPI checks the reviewer’s access before serving a file.
 
-## 8. Future Improvements
+## 9. Future Improvements
 
 - Add two-factor authentication for administrator accounts.
 - Improve OCR for low-quality scans and varied receipt layouts.
