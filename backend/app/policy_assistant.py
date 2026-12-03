@@ -13,34 +13,35 @@ from .dependencies import SUPABASE_URL, bearer, current_user
 
 router = APIRouter(prefix="/policy-assistant", tags=["Policy assistant"])
 
-RECEIPT_QUESTIONS = {
-    "are receipts required for meals": "meal receipts",
-    "do i need a receipt for meals": "meal receipts",
-    "do i need a receipt for a meal": "meal receipts",
-    "is a receipt required for meals": "meal receipts",
-    "are receipts required for travel": "travel receipts",
-    "do i need a receipt for travel": "travel receipts",
-    "is a receipt required for travel": "travel receipts",
-}
+RECEIPT_QUESTION = re.compile(
+    r"(?:are receipts required|is a receipt required|do i need (?:a receipt|receipts)) "
+    r"for (.+)"
+)
 
-MEAL_RECEIPT_RULE = re.compile(
+RECEIPT_RULE = re.compile(
     r"(?:itemized )?(?:a receipt is|receipts are) "
     r"(?:required|not required|optional) for "
-    r"(?:meal reimbursements?|meals)\.?",
+    r"(.+?)\.?",
     re.IGNORECASE,
 )
 
-TRAVEL_RECEIPT_RULE = re.compile(
-    r"(?:itemized )?(?:a receipt is|receipts are) "
-    r"(?:required|not required|optional) for "
-    r"(?:travel reimbursements?|travel)\.?",
-    re.IGNORECASE,
-)
-
-RECEIPT_RULES = {
-    "meal receipts": MEAL_RECEIPT_RULE,
-    "travel receipts": TRAVEL_RECEIPT_RULE,
+RECEIPT_CATEGORIES = {
+    "a meal": "meal",
+    "meal": "meal",
+    "meals": "meal",
+    "travel": "travel",
+    "equipment": "equipment",
+    "office supplies": "office supplies",
+    "transportation": "transportation",
 }
+
+
+def receipt_category(match: re.Match[str] | None) -> str | None:
+    if match is None:
+        return None
+    category = match.group(1).lower().removesuffix(" reimbursements").removesuffix(" reimbursement")
+    return RECEIPT_CATEGORIES.get(category)
+
 
 class PolicySearchRequest(BaseModel):
     question: Annotated[
@@ -114,16 +115,16 @@ def ask_policy(
     _user=Depends(current_user),
 ):
     question = " ".join(request.question.lower().rstrip("?.").split())
-    search_term = RECEIPT_QUESTIONS.get(question)
+    category = receipt_category(RECEIPT_QUESTION.fullmatch(question))
 
-    if search_term:
-        search_request = request.model_copy(update={"question": search_term})
+    if category:
+        search_request = request.model_copy(update={"question": f"{category} receipts"})
         passages = retrieve_policy_passages(search_request, credentials.credentials)
 
         if len(passages) == 1:
             passage = passages[0]
             excerpt = passage["excerpt"]
-            if RECEIPT_RULES[search_term].fullmatch(" ".join(excerpt.split())):
+            if receipt_category(RECEIPT_RULE.fullmatch(" ".join(excerpt.split()))) == category:
                 return {
                     "answer": excerpt,
                     "citations": [passage],

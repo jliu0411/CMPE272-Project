@@ -2,11 +2,32 @@ import { useState } from 'react';
 
 import { authenticatedRequest } from '../services/api';
 
+const EXAMPLE_QUESTIONS = [
+  'Are receipts required for meals?',
+  'Do I need a receipt for a meal?',
+  'Are receipts required for travel?',
+  'Is a receipt required for equipment?',
+  'Do I need receipts for office supplies?',
+  'Are receipts required for transportation?',
+];
+
 export default function PolicyAssistant() {
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  function updateQuestion(nextQuestion) {
+    setQuestion(nextQuestion);
+    setResult(null);
+    setError('');
+  }
+
+  function chooseExample() {
+    const currentQuestion = question.trim().toLowerCase();
+    const choices = EXAMPLE_QUESTIONS.filter((example) => example.toLowerCase() !== currentQuestion);
+    updateQuestion(choices[Math.floor(Math.random() * choices.length)]);
+  }
 
   async function askPolicy(event) {
     event.preventDefault();
@@ -42,11 +63,7 @@ export default function PolicyAssistant() {
             id="policy-question"
             type="text"
             value={question}
-            onChange={(event) => {
-              setQuestion(event.target.value);
-              setResult(null);
-              setError('');
-            }}
+            onChange={(event) => updateQuestion(event.target.value)}
             placeholder="Are receipts required for meals?"
             maxLength={500}
             disabled={isSubmitting}
@@ -54,13 +71,18 @@ export default function PolicyAssistant() {
           />
         </div>
 
-        <button
-          className="primary-button"
-          type="submit"
-          disabled={isSubmitting || !question.trim()}
-        >
-          {isSubmitting ? 'Searching…' : 'Ask policy assistant'}
-        </button>
+        <div className="policy-assistant-actions">
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={isSubmitting || !question.trim()}
+          >
+            {isSubmitting ? 'Searching…' : 'Ask policy assistant'}
+          </button>
+          <button type="button" onClick={chooseExample} disabled={isSubmitting}>
+            Random example
+          </button>
+        </div>
       </form>
 
       {error && <p role="alert">{error}</p>}
