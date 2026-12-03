@@ -140,20 +140,14 @@ npm.cmd --prefix frontend run lint
 
 The [backend tests](backend/tests), [frontend review workflow tests](frontend/src/pages/ExpenseReviewWorkflow.test.jsx), and [SQL integration scripts](supabase/tests) provide representative test cases. Run the SQL scripts as the database owner on a fresh test Supabase project with the migrations applied. Each script rolls back its fixtures.
 
-## 7. Test Screenshots
-
-- **TODO** — Add the backend test run at `docs/screenshots/backend-tests.png`.
-- **TODO** — Add the frontend test run at `docs/screenshots/frontend-tests.png`.
-- **TODO** — Add the GitHub Actions run at `docs/screenshots/github-actions.png` if available.
-
-## 8. Additional Features
+## 7. Additional Features
 
 - **Policy validation and duplicate detection.** Expense submission checks active limits and receipt requirements and flags repeated date, amount, and currency combinations for the same user.
 - **Receipt assistance.** The backend reads PDF text and uses local OCR for scans and photos, with an eight-page PDF limit. It suggests receipt fields and compares detected totals and currencies in the approval summary. Reviewers make the final decisions.
 - **Audit and reporting.** Administrators can inspect expense events and view spending grouped by category, month, and currency.
 - **Private receipts.** Supabase stores receipts in a private bucket. FastAPI checks the reviewer’s access before serving a file.
 
-## 9. Future Improvements
+## 8. Future Improvements
 
 - Add two-factor authentication for administrator accounts.
 - Improve OCR for low-quality scans and varied receipt layouts.
